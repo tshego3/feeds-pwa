@@ -6,7 +6,7 @@ These rules are mandatory for all feature work, bug fixes, and refactors in this
 
 1. Stack is TypeScript + React + Vite (pure client-side PWA — no SSR, no framework router, no server runtime).
 2. UI library is [Mantine](https://mantine.dev/) (Core, Hooks, and Spotlight) which requires React.
-3. This is **feeds-pwa** — the web PWA spin-off of the native Swift [feeds](/Users/netuser/Projects/feeds) project (iOS/macOS/Android RSS reader).
+3. This is **feeds-pwa** — the web PWA spin-off of the native Swift [feeds](https://github.com/tshego3/feeds) project (iOS/macOS/Android RSS reader).
 4. Core features mirror the native app: RSS/XML feed fetching (with proxy fallback), article parsing, bento-style card grid display, categorized/grouped feed navigation with sidebar, feed subscription management (add/delete/configure), bookmarks, and article reading view.
 5. Feed data is fetched over the network via proxy chain (direct -> Netlify proxy -> Codetabs proxy). Subscriptions, cached articles, and bookmarks persist locally via IndexedDB (using the `idb` wrapper library).
 6. PWA features via Workbox Service Worker for offline caching of static assets and previously fetched articles. Web App Manifest for installability.

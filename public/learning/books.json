@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-06T14:20:56.195Z",
-  "catalogDate": "2026-11-01",
+  "generatedAt": "2026-12-08T21:06:14.859Z",
+  "catalogDate": "2026-11-08",
   "interests": {
     "philosophy": [
       {
@@ -2128,18 +2128,18 @@
         "sitelinks": 34
       },
       {
+        "gutenbergId": 1708,
+        "title": "A History of Science — Volume 4",
+        "author": "Henry Smith Williams",
+        "interest": "science",
+        "sitelinks": 30
+      },
+      {
         "gutenbergId": 2300,
         "title": "The Descent of Man, and Selection in Relation to Sex",
         "author": "Charles Darwin",
         "interest": "science",
         "sitelinks": 30
-      },
-      {
-        "gutenbergId": 1708,
-        "title": "A History of Science — Volume 4",
-        "author": "Henry Smith Williams",
-        "interest": "science",
-        "sitelinks": 29
       },
       {
         "gutenbergId": 12406,
@@ -2160,7 +2160,7 @@
         "title": "The Sceptical Chymist or Chymico-Physical Doubts & Paradoxes, Touching the Spagyrist's Principles Commonly call'd Hypos…",
         "author": "Robert Boyle",
         "interest": "science",
-        "sitelinks": 19
+        "sitelinks": 20
       },
       {
         "gutenbergId": 1227,
@@ -2979,16 +2979,16 @@
         "sitelinks": 41
       },
       {
-        "gutenbergId": 816,
-        "title": "Democracy in America — Volume 2",
-        "author": "Alexis de Tocqueville",
-        "interest": "society",
-        "sitelinks": 32
-      },
-      {
         "gutenbergId": 7370,
         "title": "Second Treatise of Government",
         "author": "John Locke",
+        "interest": "society",
+        "sitelinks": 33
+      },
+      {
+        "gutenbergId": 816,
+        "title": "Democracy in America — Volume 2",
+        "author": "Alexis de Tocqueville",
         "interest": "society",
         "sitelinks": 32
       },

@@ -11,7 +11,7 @@ These rules are mandatory for all feature work, bug fixes, and refactors.
 
 1. Stack is TypeScript + React + Vite (pure client-side PWA - no SSR, no framework router, no server runtime).
 2. UI library is [Mantine](https://mantine.dev/) (Core, Hooks, Spotlight).
-3. This is **feeds-pwa** - the web PWA spin-off of the native Swift [feeds](/Users/netuser/Projects/feeds) project (iOS/macOS/Android RSS reader). Core features mirror the native app; do not deviate from native behavior without justification.
+3. This is **feeds-pwa** - the web PWA spin-off of the native Swift [feeds](https://github.com/tshego3/feeds) project (iOS/macOS/Android RSS reader). Core features mirror the native app; do not deviate from native behavior without justification.
 4. Feed data is fetched over the network via a proxy fallback chain. Subscriptions, cached articles, and bookmarks persist locally via IndexedDB (`idb` wrapper).
 5. PWA features via Workbox Service Worker. Deployment target is GitHub Pages.
 

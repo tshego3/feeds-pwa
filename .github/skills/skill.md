@@ -5,7 +5,7 @@ This document defines what an AI coding agent is expected to do well in this rep
 
 ## Architecture Overview
 
-This project is **feeds-pwa** — the web PWA spin-off of the native Swift [feeds](/Users/netuser/Projects/feeds) project (iOS/macOS/Android RSS reader). Built with TypeScript, Vite, and Mantine UI. Feed data is fetched over the network via CORS proxies (direct -> Netlify -> Codetabs fallback chain, mirroring the native `FeedService.swift`). Subscriptions, cached articles, and bookmarks persist locally via IndexedDB.
+This project is **feeds-pwa** — the web PWA spin-off of the native Swift [feeds](https://github.com/tshego3/feeds) project (iOS/macOS/Android RSS reader). Built with TypeScript, Vite, and Mantine UI. Feed data is fetched over the network via CORS proxies (direct -> Netlify -> Codetabs fallback chain, mirroring the native `FeedService.swift`). Subscriptions, cached articles, and bookmarks persist locally via IndexedDB.
 
 ```
 feeds-pwa/
@@ -689,7 +689,7 @@ async function loadFeed(feed: RssFeedModel): Promise<FeedScreenState> {
 
 For fast onboarding:
 1. Read **copilot-instructions.md** for rules and architecture
-2. Review the native [feeds](/Users/netuser/Projects/feeds) project README for feature reference
+2. Review the native [feeds](https://github.com/tshego3/feeds) project README for feature reference
 3. Review `src/theme/` for current Monolithic Clarity design tokens
 4. Review `src/types/` for the RssFeedModel, FeedMenuItem, FeedItem, SavedArticle interfaces
 5. Use the patterns in this document as templates for new features
