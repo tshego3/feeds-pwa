@@ -12,16 +12,41 @@
  * new latest item it sends an empty push. The PWA's service worker wakes,
  * fetches the feeds itself, and shows the notification with real counts.
  *
+ * Telegram is a second, optional channel. The PWA registers a random token
+ * with its feed list (/telegram/subscribe) and opens t.me/<bot>?start=<token>.
+ * Telegram then calls /telegram/webhook with "/start <token>", which links
+ * the chat. Each new article is sent as its own message, laid out like the
+ * app article page (feed and date, headline, image, summary, link button).
+ *
  * Deploy (from push-worker/):
  *   1. npx wrangler kv namespace create SUBS   → paste the id into wrangler.toml
  *   2. npx wrangler deploy
  *   3. echo '<private JWK json>' | npx wrangler secret put VAPID_PRIVATE_JWK
+ *   4. (Telegram) see "Telegram Notifications Setup" in the README
  */
 
 const ALLOWED_ORIGINS = ['https://tshego3.github.io', 'https://feeds.eoifilms.co.za'];
 // Must stay >= MAX_FEEDS in src/notifications/push.ts (the default seed list
 // alone is 45 feeds).
 const MAX_FEEDS_PER_SUB = 200;
+// tg:<hash> holds the feed list and lastSeen; the client writes it.
+// tglink:<hash> holds the chat ID; only the webhook writes it. Keeping them
+// apart means a client re-sync that reads a stale record (KV reads can lag by
+// about 60s) can never undo a link.
+const TELEGRAM_PREFIX = 'tg:';
+const LINK_PREFIX = 'tglink:';
+// The cron deletes an unlinked record this long after its last sync.
+const PENDING_LINK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Telegram /start parameters allow 1-64 chars of [A-Za-z0-9_-].
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,64}$/;
+// Items read from each feed per run; new articles are those above lastSeen.
+const MAX_ITEMS_PARSED = 10;
+const MAX_ARTICLES_PER_FEED = 5;
+const MAX_MESSAGES_PER_CHAT = 10;
+// Outbound fetch() calls allowed per cron run: 50 on the free plan. Set the
+// SUBREQUEST_LIMIT var to raise it on a paid plan. KV calls are not counted.
+const DEFAULT_SUBREQUEST_LIMIT = 50;
+const MAX_SUMMARY_CHARS = 600;
 
 // The production origin plus local dev servers (vite on any port).
 function isAllowedOrigin(origin) {
@@ -62,6 +87,9 @@ export default {
     }
 
     const path = new URL(request.url).pathname;
+    // Telegram calls carry no Origin header; the secret token header guards them.
+    if (path === '/telegram/webhook') return handleTelegramWebhook(request, env);
+
     let body;
     try {
       body = await request.json();
@@ -71,6 +99,8 @@ export default {
 
     if (path === '/subscribe') return handleSubscribe(body, env, cors);
     if (path === '/unsubscribe') return handleUnsubscribe(body, env, cors);
+    if (path === '/telegram/subscribe') return handleTelegramSubscribe(body, env, cors);
+    if (path === '/telegram/unsubscribe') return handleTelegramUnsubscribe(body, env, cors);
     return new Response('Not found', { status: 404, headers: cors });
   },
 
@@ -82,14 +112,7 @@ export default {
 async function handleSubscribe(body, env, cors) {
   const sub = body?.subscription;
   const feeds = body?.feeds;
-  if (
-    typeof sub?.endpoint !== 'string' ||
-    !sub.endpoint.startsWith('https://') ||
-    !Array.isArray(feeds) ||
-    feeds.length === 0 ||
-    feeds.length > MAX_FEEDS_PER_SUB ||
-    !feeds.every((f) => typeof f === 'string' && f.startsWith('http'))
-  ) {
+  if (typeof sub?.endpoint !== 'string' || !sub.endpoint.startsWith('https://') || !isValidFeedList(feeds)) {
     return new Response('Invalid subscription payload', { status: 400, headers: cors });
   }
 
@@ -101,9 +124,7 @@ async function handleSubscribe(body, env, cors) {
     key,
     JSON.stringify({ subscription: sub, feeds, lastSeen: existing?.lastSeen ?? {} }),
   );
-  return new Response(JSON.stringify({ ok: true }), {
-    headers: { ...cors, 'Content-Type': 'application/json' },
-  });
+  return jsonResponse({ ok: true }, cors);
 }
 
 async function handleUnsubscribe(body, env, cors) {
@@ -111,73 +132,361 @@ async function handleUnsubscribe(body, env, cors) {
     return new Response('Invalid payload', { status: 400, headers: cors });
   }
   await env.SUBS.delete(await endpointKey(body.endpoint));
-  return new Response(JSON.stringify({ ok: true }), {
+  return jsonResponse({ ok: true }, cors);
+}
+
+function isValidFeedList(feeds) {
+  return (
+    Array.isArray(feeds) &&
+    feeds.length > 0 &&
+    feeds.length <= MAX_FEEDS_PER_SUB &&
+    feeds.every((f) => typeof f === 'string' && f.startsWith('http'))
+  );
+}
+
+function jsonResponse(data, cors) {
+  return new Response(JSON.stringify(data), {
     headers: { ...cors, 'Content-Type': 'application/json' },
   });
+}
+
+// --- Telegram: link a chat to a client token ---
+
+async function handleTelegramSubscribe(body, env, cors) {
+  if (!env.TELEGRAM_BOT_USERNAME || !env.TELEGRAM_BOT_TOKEN) {
+    return new Response('Telegram is not configured', { status: 503, headers: cors });
+  }
+  const token = body?.token;
+  // An empty list is allowed: it is how removing every feed stops the messages.
+  const feeds = body?.feeds;
+  const feedsOk = Array.isArray(feeds) && (feeds.length === 0 || isValidFeedList(feeds));
+  if (typeof token !== 'string' || !TOKEN_PATTERN.test(token) || !feedsOk) {
+    return new Response('Invalid payload', { status: 400, headers: cors });
+  }
+  const hash = await endpointKey(token);
+  const existing = await env.SUBS.get(`${TELEGRAM_PREFIX}${hash}`, 'json');
+  // syncedAt lets the cron expire records that were never linked.
+  const record = { feeds, lastSeen: existing?.lastSeen ?? {}, syncedAt: Date.now() };
+  await env.SUBS.put(`${TELEGRAM_PREFIX}${hash}`, JSON.stringify(record));
+  const linked = (await env.SUBS.get(`${LINK_PREFIX}${hash}`)) !== null;
+  return jsonResponse({ linked, linkUrl: `https://t.me/${env.TELEGRAM_BOT_USERNAME}?start=${token}` }, cors);
+}
+
+async function handleTelegramUnsubscribe(body, env, cors) {
+  if (typeof body?.token !== 'string' || !TOKEN_PATTERN.test(body.token)) {
+    return new Response('Invalid payload', { status: 400, headers: cors });
+  }
+  const hash = await endpointKey(body.token);
+  await Promise.all([env.SUBS.delete(`${TELEGRAM_PREFIX}${hash}`), env.SUBS.delete(`${LINK_PREFIX}${hash}`)]);
+  return jsonResponse({ ok: true }, cors);
+}
+
+async function handleTelegramWebhook(request, env) {
+  const secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
+  if (!secretMatches(secret, env.TELEGRAM_WEBHOOK_SECRET)) {
+    return new Response('Forbidden', { status: 403 });
+  }
+  const update = await request.json().catch(() => null);
+  const message = update?.message;
+  // Always answer 200 to a verified call: Telegram retries anything else.
+  if (message?.chat?.type === 'private' && typeof message.text === 'string') {
+    await handleBotCommand(message.chat.id, message.text.trim(), env);
+  }
+  return new Response('ok');
+}
+
+// Constant-time comparison, so response timing does not leak the secret.
+function secretMatches(given, expected) {
+  if (!expected || typeof given !== 'string') return false;
+  const a = new TextEncoder().encode(given);
+  const b = new TextEncoder().encode(expected);
+  return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
+}
+
+async function handleBotCommand(chatId, text, env) {
+  const start = /^\/start ([A-Za-z0-9_-]+)$/.exec(text);
+  if (start && TOKEN_PATTERN.test(start[1])) return linkChat(chatId, start[1], env);
+  if (text === '/stop') {
+    await deleteChatLinks(chatId, env);
+    return sendTelegram(chatId, 'Telegram notifications are off. Turn them on again in feeds Settings.', env);
+  }
+  return sendTelegram(chatId, 'Turn on Telegram notifications in feeds Settings to link this chat.', env);
+}
+
+async function linkChat(chatId, token, env) {
+  const hash = await endpointKey(token);
+  if (!(await env.SUBS.get(`${TELEGRAM_PREFIX}${hash}`))) {
+    return sendTelegram(chatId, 'This link has expired. Turn Telegram notifications on again in feeds Settings.', env);
+  }
+  // One linked device per chat, so a chat never gets the same article twice.
+  // The other device's record has no link left, so the cron expires it.
+  await deleteChatLinks(chatId, env);
+  await env.SUBS.put(`${LINK_PREFIX}${hash}`, String(chatId));
+  return sendTelegram(chatId, 'Linked. New articles from your feeds arrive here. Send /stop to turn this off.', env);
+}
+
+async function deleteChatLinks(chatId, env) {
+  const names = await listAllKeys(env, LINK_PREFIX);
+  await Promise.all(
+    names.map(async (name) => {
+      if ((await env.SUBS.get(name)) === String(chatId)) await env.SUBS.delete(name);
+    }),
+  );
+}
+
+// KV list() returns at most 1000 keys per call; follow the cursor for the rest.
+async function listAllKeys(env, prefix) {
+  const names = [];
+  let cursor;
+  do {
+    const page = await env.SUBS.list(prefix ? { prefix, cursor } : { cursor });
+    names.push(...page.keys.map((k) => k.name));
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return names;
+}
+
+function sendTelegram(chatId, text, env, budget) {
+  return callTelegram('sendMessage', { chat_id: chatId, text }, env, budget);
+}
+
+// budget is the cron run's subrequest budget; webhook replies pass none.
+// An exhausted budget returns 0, which callers treat as "retry next run".
+async function callTelegram(method, payload, env, budget) {
+  if (budget && !spend(budget)) return 0;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return res.status;
+  } catch {
+    return 0;
+  }
 }
 
 // --- Cron: detect new articles and push ---
 
 async function checkFeedsAndPush(env) {
-  const list = await env.SUBS.list();
-  if (list.keys.length === 0) return;
+  const names = await listAllKeys(env);
+  if (names.length === 0) return;
+  const budget = { left: Number(env.SUBREQUEST_LIMIT) || DEFAULT_SUBREQUEST_LIMIT };
 
-  const records = (
-    await Promise.all(
-      list.keys.map(async ({ name }) => ({ key: name, record: await env.SUBS.get(name, 'json') })),
-    )
-  ).filter(({ record }) => record);
+  const chatIds = await readChatLinks(env, names);
+  const records = (await readSubscribers(env, names, chatIds)).filter(Boolean);
 
-  // Fetch each unique feed once per run
-  const uniqueFeeds = [...new Set(records.flatMap((r) => r.record.feeds))];
-  const latestByFeed = new Map();
+  // Fetch each unique feed once per run, within the subrequest budget.
+  const uniqueFeeds = [...new Set(records.flatMap((r) => r.record.feeds))].slice(0, budget.left);
+  budget.left -= uniqueFeeds.length;
+  const feedsByUrl = new Map();
   await Promise.all(
     uniqueFeeds.map(async (url) => {
-      const latest = await fetchLatestItemLink(url);
-      if (latest) latestByFeed.set(url, latest);
+      const feed = await fetchFeed(url);
+      if (feed && feed.items.length > 0) feedsByUrl.set(url, feed);
     }),
   );
 
-  for (const { key, record } of records) {
-    let baselined = false;
-    const lastSeen = record.lastSeen ?? {};
-    const newlySeen = {};
-
-    for (const url of record.feeds) {
-      const latest = latestByFeed.get(url);
-      if (!latest) continue;
-      if (lastSeen[url] === undefined) {
-        // First sighting — baseline without pushing, so subscribing doesn't
-        // immediately notify about articles the user has already seen.
-        lastSeen[url] = latest;
-        baselined = true;
-      } else if (lastSeen[url] !== latest) {
-        newlySeen[url] = latest;
-      }
-    }
-
-    const hasNew = Object.keys(newlySeen).length > 0;
-    let pushDelivered = false;
-    if (hasNew) {
-      const status = await sendPush(record.subscription, env);
-      if (status === 404 || status === 410) {
-        await env.SUBS.delete(key);
-        continue;
-      }
-      // Only advance lastSeen for the new articles when the push service
-      // accepted the send — a transient failure retries on the next cron
-      // tick instead of silently dropping the notification.
-      pushDelivered = status >= 200 && status < 300;
-    }
-
-    if (pushDelivered) Object.assign(lastSeen, newlySeen);
-    if (baselined || pushDelivered) {
-      await env.SUBS.put(key, JSON.stringify({ ...record, lastSeen }));
-    }
+  // Random order, so when the budget runs out the same subscribers do not
+  // always come last.
+  for (const sub of shuffle(records)) {
+    await notifySubscriber(sub, feedsByUrl, env, budget);
   }
 }
 
-async function fetchLatestItemLink(feedUrl) {
+// tglink:<hash> -> chat ID, keyed by <hash>.
+async function readChatLinks(env, names) {
+  const links = names.filter((n) => n.startsWith(LINK_PREFIX));
+  const entries = await Promise.all(
+    links.map(async (n) => [n.slice(LINK_PREFIX.length), await env.SUBS.get(n)]),
+  );
+  return new Map(entries.filter(([, chatId]) => chatId).map(([hash, chatId]) => [hash, Number(chatId)]));
+}
+
+// Web Push records and linked Telegram records. Deletes Telegram records that
+// stayed unlinked too long; returns null for anything not to notify.
+async function readSubscribers(env, names, chatIds) {
+  return Promise.all(
+    names
+      .filter((n) => !n.startsWith(LINK_PREFIX))
+      .map(async (key) => {
+        const record = await env.SUBS.get(key, 'json');
+        if (!record) return null;
+        if (!key.startsWith(TELEGRAM_PREFIX)) return { key, record, chatId: null };
+        const chatId = chatIds.get(key.slice(TELEGRAM_PREFIX.length)) ?? null;
+        if (chatId !== null) return { key, record, chatId };
+        if (Date.now() - (record.syncedAt ?? 0) > PENDING_LINK_MAX_AGE_MS) await env.SUBS.delete(key);
+        return null;
+      }),
+  );
+}
+
+function shuffle(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function spend(budget) {
+  if (budget.left <= 0) return false;
+  budget.left -= 1;
+  return true;
+}
+
+async function notifySubscriber({ key, record, chatId }, feedsByUrl, env, budget) {
+  let baselined = false;
+  const lastSeen = record.lastSeen ?? {};
+  const pending = [];
+
+  for (const url of record.feeds) {
+    const feed = feedsByUrl.get(url);
+    if (!feed) continue;
+    if (lastSeen[url] === undefined) {
+      // First sighting: baseline without pushing, so subscribing doesn't
+      // immediately notify about articles the user has already seen.
+      lastSeen[url] = feed.items[0].key;
+      baselined = true;
+    } else if (lastSeen[url] !== feed.items[0].key) {
+      pending.push({ url, feed, fresh: newItemsSince(feed.items, lastSeen[url]) });
+    }
+  }
+
+  let delivered = {};
+  if (pending.length > 0) {
+    const result = chatId !== null
+      ? await deliverTelegram(chatId, pending, env, budget)
+      : await deliverPush(record.subscription, pending, env, budget);
+    if (result.gone) {
+      await removeSubscriber(key, env);
+      return;
+    }
+    delivered = result.delivered;
+  }
+
+  // Only advance lastSeen for what was sent: a transient failure retries on
+  // the next cron tick instead of silently dropping articles.
+  Object.assign(lastSeen, delivered);
+  if (baselined || Object.keys(delivered).length > 0) {
+    // Re-read first: an unsubscribe, /stop or feed-list change made during
+    // this run must not be overwritten by the copy read at its start.
+    const current = await env.SUBS.get(key, 'json');
+    if (!current || (chatId !== null && !(await env.SUBS.get(linkKeyFor(key))))) return;
+    await env.SUBS.put(key, JSON.stringify({ ...current, lastSeen }));
+  }
+}
+
+function linkKeyFor(key) {
+  return `${LINK_PREFIX}${key.slice(TELEGRAM_PREFIX.length)}`;
+}
+
+async function removeSubscriber(key, env) {
+  await env.SUBS.delete(key);
+  if (key.startsWith(TELEGRAM_PREFIX)) await env.SUBS.delete(linkKeyFor(key));
+}
+
+// Items above the last-seen one, newest first. If the last-seen item is no
+// longer in the feed (deleted, edited, or its link changes per fetch), only
+// the newest item counts: older ones may well have been sent already.
+function newItemsSince(items, lastSeenKey) {
+  const index = items.findIndex((item) => item.key === lastSeenKey);
+  return index === -1 ? items.slice(0, 1) : items.slice(0, Math.min(index, MAX_ARTICLES_PER_FEED));
+}
+
+function isOk(status) {
+  return status >= 200 && status < 300;
+}
+
+async function deliverPush(subscription, pending, env, budget) {
+  const status = spend(budget) ? await sendPush(subscription, env) : 0;
+  // 404/410: the push subscription is gone.
+  if (status === 404 || status === 410) return { gone: true, delivered: {} };
+  return { gone: false, delivered: isOk(status) ? latestKeys(pending) : {} };
+}
+
+// url -> newest item key, for feeds whose new articles were all handled.
+function latestKeys(pending) {
+  return Object.fromEntries(pending.map((p) => [p.url, p.feed.items[0].key]));
+}
+
+// One message per article, oldest first, so the chat reads in order.
+async function deliverTelegram(chatId, pending, env, budget) {
+  const articles = pending.flatMap(({ url, feed, fresh }) =>
+    [...fresh].reverse().map((item) => ({ url, feedTitle: feed.title, item })),
+  );
+  const shown = articles.slice(0, MAX_MESSAGES_PER_CHAT);
+  // url -> key of the newest article sent so far, so a failure part-way
+  // through a feed resumes after it instead of resending what already went out.
+  const sent = {};
+  for (const article of shown) {
+    const status = await sendArticle(chatId, article, env, budget);
+    // 403: the user blocked the bot.
+    if (status === 403) return { gone: true, delivered: {} };
+    // 400 means Telegram rejects this article for good; skip it instead of
+    // retrying it every run.
+    if (!isOk(status) && status !== 400) return { gone: false, delivered: sent };
+    sent[article.url] = article.item.key;
+  }
+  const more = articles.length - shown.length;
+  // Best effort: the skipped articles count as handled even if this note
+  // does not fit in the budget.
+  if (more > 0) await sendTelegram(chatId, `+${more} more new articles. Open feeds to see them.`, env, budget);
+  return { gone: false, delivered: latestKeys(pending) };
+}
+
+// Mirrors the app's article page: feed and date, headline, hero image,
+// summary, then a button to the full article.
+async function sendArticle(chatId, { feedTitle, item }, env, budget) {
+  const text = formatArticle(feedTitle, item);
+  const reply_markup = item.url ? { inline_keyboard: [[{ text: 'Read article', url: item.url }]] } : undefined;
+  if (item.image) {
+    const status = await callTelegram(
+      'sendPhoto',
+      { chat_id: chatId, photo: item.image, caption: text, parse_mode: 'HTML', reply_markup },
+      env,
+      budget,
+    );
+    // 400: Telegram could not fetch or read the image; send without it.
+    if (status !== 400) return status;
+  }
+  // Without a feed image, Telegram's link preview shows the page's own image.
+  const link_preview_options = item.url
+    ? { url: item.url, prefer_large_media: true, show_above_text: true }
+    : { is_disabled: true };
+  return callTelegram(
+    'sendMessage',
+    { chat_id: chatId, text, parse_mode: 'HTML', reply_markup, link_preview_options },
+    env,
+    budget,
+  );
+}
+
+function formatArticle(feedTitle, item) {
+  const meta = [feedTitle, formatDate(item.date)].filter(Boolean).join(' · ');
+  const parts = [
+    meta && `<i>${escapeHtml(meta)}</i>`,
+    item.title && `<b>${escapeHtml(item.title)}</b>`,
+    item.summary && escapeHtml(item.summary),
+  ];
+  return parts.filter(Boolean).join('\n\n');
+}
+
+// Same format as the app's formatDate, e.g. "Dec 8, 2026".
+function formatDate(raw) {
+  const date = new Date(raw);
+  if (!raw || isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function escapeHtml(text) {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// --- Feed parsing (regex only: Workers have no DOMParser) ---
+
+async function fetchFeed(feedUrl) {
   try {
     const res = await fetch(feedUrl, {
       redirect: 'follow',
@@ -188,18 +497,93 @@ async function fetchLatestItemLink(feedUrl) {
       cf: { cacheTtl: 300, cacheEverything: true },
     });
     if (!res.ok) return null;
-    const xml = await res.text();
-
-    // RSS: first <item><link>…</link>
-    const item = /<item[\s>][\s\S]*?<link>([\s\S]*?)<\/link>/i.exec(xml);
-    if (item?.[1]) return item[1].trim();
-    // Atom: first <entry><link href="…">
-    const entry = /<entry[\s>][\s\S]*?<link[^>]*href=["']([^"']+)["']/i.exec(xml);
-    if (entry?.[1]) return entry[1].trim();
-    return null;
+    return parseFeed(await res.text());
   } catch {
     return null;
   }
+}
+
+function parseFeed(xml) {
+  const items = [];
+  for (const match of xml.matchAll(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi)) {
+    const item = parseItem(match[0]);
+    if (item) items.push(item);
+    if (items.length >= MAX_ITEMS_PARSED) break;
+  }
+  const head = xml.slice(0, xml.search(/<(item|entry)[\s>]/i));
+  return { title: truncate(cleanText(tagText(head, 'title')), 100), items };
+}
+
+function parseItem(block) {
+  // RSS <link>...</link>, else Atom <link href="...">. The raw value is the
+  // dedup key, unchanged from earlier versions so stored lastSeen stays valid.
+  const raw = /<link>([\s\S]*?)<\/link>/i.exec(block)?.[1] ?? /<link[^>]*href=["']([^"']+)["']/i.exec(block)?.[1];
+  if (!raw?.trim()) return null;
+  // The article URL prefers Atom's rel="alternate" link, as the app's parser
+  // does: the first link can be rel="replies" or "self" (Blogger, for one).
+  const alternate = /<link\b[^>]*\brel=["']alternate["'][^>]*>/i.exec(block)?.[0];
+  const url = cleanText((alternate && attr(alternate, 'href')) || raw);
+  const summary = tagText(block, 'description') || tagText(block, 'summary') || tagText(block, 'content:encoded');
+  return {
+    key: raw.trim(),
+    url: /^https?:\/\//.test(url) ? url : '',
+    title: truncate(cleanText(tagText(block, 'title')), 200),
+    date: cleanText(tagText(block, 'pubDate') || tagText(block, 'published') || tagText(block, 'updated') || tagText(block, 'dc:date')),
+    summary: truncate(cleanText(summary), MAX_SUMMARY_CHARS),
+    image: extractImage(block),
+  };
+}
+
+function tagText(xml, tag) {
+  return new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i').exec(xml)?.[1] ?? '';
+}
+
+// Same sources, in the same order, as the app's extractImageUrls.
+function extractImage(block) {
+  const enclosure = /<enclosure\b[^>]*>/i.exec(block)?.[0] ?? '';
+  const enclosureType = /\btype=["']([^"']+)["']/i.exec(enclosure)?.[1] ?? '';
+  const candidates = [
+    enclosureType && !enclosureType.startsWith('image/') ? undefined : attr(enclosure, 'url'),
+    attr(/<media:content\b[^>]*>/i.exec(block)?.[0] ?? '', 'url'),
+    attr(/<media:thumbnail\b[^>]*>/i.exec(block)?.[0] ?? '', 'url'),
+    /<img[^>]+src=["']([^"']+)["']/i.exec(decodeEntities(block))?.[1],
+  ];
+  const found = candidates.find((c) => c && /^https?:\/\//.test(decodeEntities(c)));
+  return found ? decodeEntities(found) : '';
+}
+
+function attr(tag, name) {
+  return new RegExp(`\\b${name}=["']([^"']+)["']`, 'i').exec(tag)?.[1];
+}
+
+// Plain text from feed markup. Summaries are often entity-encoded HTML, so
+// the first decode reveals tags to strip and the second decodes their text.
+function cleanText(raw) {
+  const noCdata = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  const html = decodeEntities(noCdata.replace(/<[^>]+>/g, ' '));
+  return decodeEntities(html.replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function decodeEntities(text) {
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => safeCodePoint(Number(dec)))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function safeCodePoint(code) {
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+}
+
+function truncate(text, max) {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
 // --- VAPID (RFC 8292) — payload-free push needs only a signed JWT ---

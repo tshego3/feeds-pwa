@@ -37,7 +37,7 @@ A Headway-style "For You" feed mixed with your RSS news, one card per screen.
 - **Feed Parsing**: DOMParser (RSS 2.0, Atom, media:content/thumbnail)
 - **Icons**: @tabler/icons-react
 - **PWA**: Service Worker (Workbox cache-first), Web App Manifest, Web Push notifications
-- **Backend (minimal)**: two self-hosted Cloudflare Workers — CORS proxy (`proxy/`) and push sender (`push-worker/`, KV + cron)
+- **Backend (minimal)**: two self-hosted Cloudflare Workers — CORS proxy (`proxy/`) and push sender (`push-worker/`, KV + cron, Web Push and Telegram)
 - **Design System**: Monolithic Clarity (matches native app), dark and light, following the system color scheme
 - **Testing**: Vitest
 - **Linting**: ESLint + typescript-eslint
@@ -92,7 +92,7 @@ feeds-pwa/
     main.tsx               # Entry point with MantineProvider + SW registration
     global.css             # Reduced-motion + base resets
   proxy/                   # Cloudflare Worker: CORS proxy for feed fetching
-  push-worker/             # Cloudflare Worker: Web Push subscriptions + cron sender
+  push-worker/             # Cloudflare Worker: Web Push + Telegram subscriptions, cron sender
   index.html
   vite.config.ts           # base: '/feeds-pwa/' for GitHub Pages
   tsconfig.json            # strict: true
@@ -324,6 +324,43 @@ You should see one key (a hash of your device's push endpoint). From now on, whe
 
 - Free plan: 100,000 Worker requests/day and 1,000 KV writes/day — a personal feed reader uses a tiny fraction (cron runs 96×/day; KV writes only happen when a feed has something new).
 - Pushes carry no payload, so no push-message encryption keys are stored server-side; the KV record holds only the push endpoint, your feed URLs, and the last-seen article link per feed.
+
+### Telegram Notifications Setup (optional)
+
+Telegram is a second channel next to Web Push, run by the same `push-worker`. It needs no browser permission and no Home Screen install. Each new article arrives as its own message laid out like the app's article page: feed name and date, headline, hero image, summary, and a **Read article** button.
+
+**How it works:**
+
+1. When you enable **Settings → Telegram Notifications**, the app stores a random token in `localStorage` and POSTs it with your feed list to `/telegram/subscribe`. The Worker saves the feed list under `tg:<hash>`. The cron deletes it if it stays unlinked for 24 hours after the last sync.
+2. Tap **Open Telegram**, then **Start**. Telegram calls the Worker's `/telegram/webhook` with `/start <token>`, and the Worker saves your chat ID under `tglink:<hash>`. Only the webhook writes that key, so an app re-sync can never undo the link.
+3. The 15-minute cron sends each new article, oldest first: up to 5 per feed and 10 per chat per run, then one "+N more" note. Each run stays within `SUBREQUEST_LIMIT` outbound calls (default 50, the free-plan limit; set it in `wrangler.toml` on a paid plan). Articles that do not fit go out on the next run. The image comes from the feed (enclosure, `media:content`, `media:thumbnail`, or the first `<img>`), as in the app. Without one, Telegram's link preview shows the page's own image. Send `/stop` to the bot, or turn the toggle off, to unlink.
+
+#### Step 1 — Create the bot
+
+Message [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the bot token and the username.
+
+#### Step 2 — Configure the Worker
+
+```bash
+cd feeds-pwa/push-worker
+npx wrangler secret put TELEGRAM_BOT_TOKEN        # paste the BotFather token
+openssl rand -hex 32 | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+```
+
+Set `TELEGRAM_BOT_USERNAME` (without the `@`) under `[vars]` in [`push-worker/wrangler.toml`](push-worker/wrangler.toml), then `npx wrangler deploy`. Until the username and the token exist, `/telegram/subscribe` answers `503` and Settings shows "Telegram is unavailable".
+
+#### Step 3 — Register the webhook (once)
+
+```bash
+curl -s "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
+  --data-urlencode "url=https://feeds-push.<your-subdomain>.workers.dev/telegram/webhook" \
+  --data-urlencode "secret_token=<TELEGRAM_WEBHOOK_SECRET>" \
+  --data-urlencode 'allowed_updates=["message"]'
+```
+
+The Worker rejects webhook calls whose `X-Telegram-Bot-Api-Secret-Token` header does not match the secret.
+
+**Privacy note:** a linked record holds your Telegram chat ID, your feed URLs and the last-seen link per feed. Web Push records hold no personal identifier.
 
 ### Book Catalog (`npm run catalog`)
 

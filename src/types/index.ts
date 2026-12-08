@@ -230,3 +230,10 @@ export type BookWorkerResponse =
       readonly wordCount: number;
     }
   | { readonly type: 'error'; readonly id: number; readonly message: string };
+
+// Push worker reply for a Telegram subscription. linkUrl opens the bot chat
+// that finishes linking.
+export interface TelegramLinkStatus {
+  readonly linked: boolean;
+  readonly linkUrl: string;
+}

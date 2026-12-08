@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Box, Text, UnstyledButton, Switch, TextInput, Button, Modal, SegmentedControl, MultiSelect } from '@mantine/core';
 import { IconTrash, IconPlus, IconPhoto, IconPhotoOff, IconAntenna, IconFileExport } from '@tabler/icons-react';
-import type { RssFeedModel } from '../types';
+import type { RssFeedModel, TelegramLinkStatus } from '../types';
 import { getAllSubscriptions, addSubscription, removeSubscription, updateSuppressHeroImage, clearArticles, clearLessons, clearIdeas } from '../db';
 // Not the '../learning' barrel: Settings is in the main bundle, and the barrel
 // would pull the whole learning layer in with it.
@@ -16,6 +16,7 @@ import {
   requestNotificationPermission,
 } from '../notifications';
 import { subscribeToPush, unsubscribeFromPush } from '../notifications/push';
+import { disableTelegram, enableTelegram, isTelegramEnabled, syncTelegram } from '../notifications/telegram';
 
 type SettingsView = 'main' | 'manage-feeds' | 'add-feed';
 
@@ -34,6 +35,7 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const [view, setView] = useState<SettingsView>('main');
   const [feeds, setFeeds] = useState<RssFeedModel[]>([]);
+  const [feedsLoaded, setFeedsLoaded] = useState(false);
   // The toggle reflects the effective state: preference AND granted browser
   // permission. With the preference defaulting to on, showing it enabled
   // before permission is granted would be misleading.
@@ -46,7 +48,10 @@ export function SettingsScreen({
   const notificationsSupported = isNotificationSupported();
 
   useEffect(() => {
-    getAllSubscriptions().then(setFeeds);
+    getAllSubscriptions().then((loaded) => {
+      setFeeds(loaded);
+      setFeedsLoaded(true);
+    });
   }, []);
 
   if (view === 'manage-feeds') {
@@ -131,6 +136,8 @@ export function SettingsScreen({
               />
             </>
           )}
+          <Divider />
+          <TelegramSettings feeds={feedsLoaded ? feeds : null} />
         </GlassPanel>
       </SettingsSection>
 
@@ -586,6 +593,78 @@ function AddFeedView({ feedCount, onAdded, onCancel }: AddFeedViewProps) {
       </Box>
     </Box>
   );
+}
+
+// --- Telegram notifications ---
+
+type TelegramState = 'off' | 'loading' | 'ready' | 'unavailable';
+
+// feeds is null until the subscription list has loaded, so an empty list
+// always means the user has no feeds.
+function TelegramSettings({ feeds }: { readonly feeds: readonly RssFeedModel[] | null }) {
+  const [state, setState] = useState<TelegramState>(() => (isTelegramEnabled() ? 'loading' : 'off'));
+  const [status, setStatus] = useState<TelegramLinkStatus | null>(null);
+
+  async function applySync(sync: Promise<TelegramLinkStatus | null>) {
+    const result = await sync;
+    // The user may have turned Telegram off while this request was in flight.
+    if (!isTelegramEnabled()) return;
+    setStatus(result);
+    setState(result ? 'ready' : 'unavailable');
+  }
+
+  // Re-check the link when the feed list loads or changes, and when the user
+  // comes back to the app, so the row shows "Linked" after they tap Start in
+  // Telegram.
+  useEffect(() => {
+    if (feeds === null) return;
+    const urls = feeds.map((f) => f.url);
+    const check = () => {
+      if (isTelegramEnabled()) void applySync(syncTelegram(urls));
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    check();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [feeds]);
+
+  async function handleToggle(enabled: boolean) {
+    if (!enabled) {
+      setState('off');
+      setStatus(null);
+      await disableTelegram();
+      return;
+    }
+    setState('loading');
+    await applySync(enableTelegram((feeds ?? []).map((f) => f.url)));
+  }
+
+  return (
+    <>
+      <ToggleRow
+        title="Telegram Notifications"
+        subtitle={telegramSubtitle(state, status)}
+        value={state !== 'off'}
+        onChange={handleToggle}
+      />
+      {state === 'ready' && status && !status.linked && (
+        <Box style={{ padding: '0 16px 16px' }}>
+          <Button component="a" href={status.linkUrl} target="_blank" rel="noopener noreferrer" variant="subtle" style={{ color: tokens.primary }}>
+            Open Telegram
+          </Button>
+        </Box>
+      )}
+    </>
+  );
+}
+
+function telegramSubtitle(state: TelegramState, status: TelegramLinkStatus | null): string {
+  if (state === 'off') return 'Get new articles in a Telegram chat';
+  if (state === 'loading') return 'Checking Telegram link';
+  if (state === 'unavailable') return 'Telegram is unavailable. Try again later';
+  return status?.linked ? 'Linked to Telegram' : 'Open Telegram and tap Start to finish linking';
 }
 
 // --- Shared components ---

@@ -6,6 +6,12 @@ workers_dev = true
 [vars]
 VAPID_PUBLIC_KEY = "BEFwvDvsqGKvy-HyUHw-RFEgzb4XIyS_ddTpCbEsmmvek3vMM1TpFSW4rZnHZZu8cHa4C1pcPXM3f8Ntmr4GY4k"
 VAPID_SUBJECT = "mailto:systems@eoifilms.co.za"
+# Telegram bot username without the @, from @BotFather. Telegram stays off
+# (the worker answers 503) until this and the TELEGRAM_BOT_TOKEN secret exist.
+TELEGRAM_BOT_USERNAME = "feeds_eoifilms_bot"
+# Outbound fetch() calls per cron run (feed fetches, pushes, Telegram
+# messages). Defaults to 50, the free-plan limit. Raise it on a paid plan.
+# SUBREQUEST_LIMIT = "1000"
 
 [triggers]
 crons = ["*/15 * * * *"]

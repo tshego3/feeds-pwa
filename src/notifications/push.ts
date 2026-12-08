@@ -10,11 +10,11 @@
 
 import { fetchWithTimeout } from '../feed/proxy';
 
-const PUSH_WORKER_URL = 'https://feeds-push.feeds-pwa.workers.dev';
-const REQUEST_TIMEOUT_MS = 10_000;
+export const PUSH_WORKER_URL = 'https://feeds-push.feeds-pwa.workers.dev';
+export const REQUEST_TIMEOUT_MS = 10_000;
 // Must stay <= MAX_FEEDS_PER_SUB in push-worker/push-worker.js, or the worker
 // rejects the payload with a 400.
-const MAX_FEEDS = 200;
+export const MAX_FEEDS = 200;
 
 // Raw P-256 public key, base64url — must match VAPID_PUBLIC_KEY in
 // push-worker/wrangler.toml.

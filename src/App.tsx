@@ -27,6 +27,7 @@ import {
   isNotificationSupported,
 } from './notifications';
 import { subscribeToPush } from './notifications/push';
+import { syncTelegram } from './notifications/telegram';
 import {
   getAutoRefreshPreference,
   setAutoRefreshPreference,
@@ -168,6 +169,8 @@ export function App() {
         // Push is optional; foreground refresh still works without it.
       });
     }
+    // Telegram needs no browser permission; syncTelegram skips when it is off.
+    void syncTelegram(subs.map((f) => f.url));
 
     // Restore the last-viewed feed on cold start; fall back to the first feed
     const lastFeedId = getLastFeedId();
