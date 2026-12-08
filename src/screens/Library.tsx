@@ -1,13 +1,15 @@
-import { Box, Stack, Tabs, Text, UnstyledButton, ActionIcon } from '@mantine/core';
-import { useMediaQuery } from '@mantine/hooks';
+import { useState } from 'react';
+import { Box, SegmentedControl, Stack, Text, UnstyledButton, ActionIcon } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
 import type { FeedItem, Lesson, LessonRequest, SavedIdea } from '../types';
-import { tokens } from '../theme';
+import { alpha, radii, textStyles, tokens } from '../theme';
 import { useSavedIdeas } from '../hooks/useSavedIdeas';
 import { useLibraryBooks } from '../hooks/useLibraryBooks';
 import { ErrorState, EmptyState, LoadingSkeleton } from '../components/StateViews';
 import { LessonListItem } from '../components/learning/LessonListItem';
-import { LessonsPanel } from './LessonsPanel';
+import { LessonsPanel, SectionHeading } from './LessonsPanel';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { relativeDate } from '../components/dateLabels';
 import { BookmarksScreen } from './Bookmarks';
 
 interface LibraryProps {
@@ -16,33 +18,43 @@ interface LibraryProps {
   readonly onSelectArticle: (article: FeedItem) => void;
 }
 
+type LibraryTab = 'ideas' | 'books' | 'lessons' | 'bookmarks';
+
+const LIBRARY_TABS: readonly { readonly value: LibraryTab; readonly label: string }[] = [
+  { value: 'ideas', label: 'Ideas' },
+  { value: 'books', label: 'Books' },
+  { value: 'lessons', label: 'Lessons' },
+  { value: 'bookmarks', label: 'Bookmarks' },
+];
+
+const GUTTER = 'clamp(16px, 3vw, 24px)';
+
 export function LibraryScreen({ refreshKey, onOpenLesson, onSelectArticle }: LibraryProps) {
-  const isDesktop = useMediaQuery('(min-width: 768px)');
+  const [tab, setTab] = useState<LibraryTab>('ideas');
   return (
-    <Box style={{ maxWidth: 720, margin: '0 auto', padding: isDesktop ? 24 : 16 }}>
-      <Text component="h1" style={{ fontSize: 32, fontWeight: 700, letterSpacing: '-0.04em', color: tokens.primary, margin: '0 0 16px' }}>
-        Library
-      </Text>
-      <Tabs defaultValue="ideas" color="gray" keepMounted={false}>
-        <Tabs.List grow>
-          <Tabs.Tab value="ideas">Ideas</Tabs.Tab>
-          <Tabs.Tab value="books">Books</Tabs.Tab>
-          <Tabs.Tab value="lessons">Lessons</Tabs.Tab>
-          <Tabs.Tab value="bookmarks">Bookmarks</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="ideas" pt="lg">
-          <IdeasPanel refreshKey={refreshKey} />
-        </Tabs.Panel>
-        <Tabs.Panel value="books" pt="lg">
-          <BooksPanel refreshKey={refreshKey} onOpenLesson={onOpenLesson} />
-        </Tabs.Panel>
-        <Tabs.Panel value="lessons" pt="lg">
-          <LessonsPanel refreshKey={refreshKey} onOpenLesson={onOpenLesson} />
-        </Tabs.Panel>
-        <Tabs.Panel value="bookmarks" pt="lg">
-          <BookmarksScreen onSelectArticle={onSelectArticle} />
-        </Tabs.Panel>
-      </Tabs>
+    <Box style={{ maxWidth: 760, margin: '0 auto', paddingBottom: 80 }}>
+      <ScreenHeader title="Library" subtitle="Your ideas, books, lessons and bookmarks" />
+      <Box style={{ padding: `0 ${GUTTER}` }}>
+        <SegmentedControl
+          fullWidth
+          size="md"
+          value={tab}
+          onChange={(value) => setTab(value as LibraryTab)}
+          data={LIBRARY_TABS.map((t) => ({ value: t.value, label: t.label }))}
+          aria-label="Library section"
+          styles={{
+            root: { padding: 4, backgroundColor: tokens.surfaceContainerLow, border: `1px solid ${alpha(tokens.outlineVariant, 60)}` },
+            label: { ...textStyles.subhead, fontWeight: 600 },
+          }}
+        />
+        {/* Only the open panel is mounted, as with the previous tabs. */}
+        <Box style={{ paddingTop: 24 }}>
+          {tab === 'ideas' && <IdeasPanel refreshKey={refreshKey} />}
+          {tab === 'books' && <BooksPanel refreshKey={refreshKey} onOpenLesson={onOpenLesson} />}
+          {tab === 'lessons' && <LessonsPanel refreshKey={refreshKey} onOpenLesson={onOpenLesson} />}
+          {tab === 'bookmarks' && <BookmarksScreen onSelectArticle={onSelectArticle} />}
+        </Box>
+      </Box>
     </Box>
   );
 }
@@ -65,14 +77,30 @@ function IdeasPanel({ refreshKey }: { readonly refreshKey: number }) {
 
 function IdeaRow({ idea, onRemove }: { readonly idea: SavedIdea; readonly onRemove: () => void }) {
   return (
-    <Box style={{ display: 'flex', gap: 12, padding: 16, borderRadius: 12, backgroundColor: tokens.surfaceContainerLow, border: `1px solid ${tokens.outlineVariant}` }}>
+    <Box
+      style={{
+        display: 'flex',
+        gap: 8,
+        padding: '18px 12px 18px 20px',
+        borderRadius: radii.card,
+        backgroundColor: tokens.surfaceContainerLow,
+        border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+      }}
+    >
       <UnstyledButton component="a" href={idea.sourceLink} target="_blank" rel="noopener noreferrer" style={{ flex: 1, minWidth: 0 }}>
-        <Text lineClamp={4} style={{ fontSize: 15, lineHeight: 1.6, color: tokens.primary }}>{idea.text}</Text>
-        <Text style={{ fontSize: 12, color: tokens.textSecondary, marginTop: 6 }}>
-          {idea.sourceTitle} · {new Date(idea.savedAt).toLocaleDateString()}
+        {/* Pull-quote rule marks the saved passage. */}
+        <Text
+          lineClamp={4}
+          style={{ ...textStyles.callout, lineHeight: 1.6, color: tokens.primary, paddingLeft: 14, borderLeft: `2px solid ${tokens.primary}` }}
+        >
+          {idea.text}
+        </Text>
+        <Text lineClamp={1} style={{ ...textStyles.caption, color: tokens.onSurfaceVariant, marginTop: 12 }}>
+          <Box component="span" style={{ color: tokens.primary }}>{idea.sourceTitle}</Box>
+          {` · ${relativeDate(new Date(idea.savedAt).toISOString())}`}
         </Text>
       </UnstyledButton>
-      <ActionIcon variant="subtle" size={44} aria-label="Remove saved idea" onClick={onRemove} style={{ color: tokens.textSecondary }}>
+      <ActionIcon variant="subtle" size={44} aria-label="Remove saved idea" onClick={onRemove} style={{ color: tokens.onSurfaceVariant }}>
         <IconTrash size={18} />
       </ActionIcon>
     </Box>
@@ -100,9 +128,7 @@ function BookSection({ title, books, onOpenLesson }: { readonly title: string; r
   if (books.length === 0) return null;
   return (
     <Box component="section">
-      <Text component="h2" style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: tokens.textSecondary, margin: '0 0 8px' }}>
-        {title}
-      </Text>
+      <SectionHeading>{title}</SectionHeading>
       {books.map((lesson) => (
         <LessonListItem
           key={lesson.link}

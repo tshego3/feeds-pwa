@@ -1,8 +1,7 @@
-import { useState } from 'react';
 import { Box, Text, UnstyledButton } from '@mantine/core';
 import { IconSparkles, IconRss, IconCompass, IconBooks, IconSettings } from '@tabler/icons-react';
 import type { AppScreen } from '../types';
-import { alpha, tokens } from '../theme';
+import { radii, textStyles, tokens } from '../theme';
 
 export interface NavTab {
   readonly id: AppScreen;
@@ -47,42 +46,26 @@ interface NavRowProps {
 }
 
 function NavRow({ tab, isActive, onSelect }: NavRowProps) {
-  const [hovered, setHovered] = useState(false);
-
   return (
     <UnstyledButton
+      className={isActive ? undefined : 'fd-pressable'}
       onClick={onSelect}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       aria-current={isActive ? 'page' : undefined}
       style={{
         display: 'flex',
         alignItems: 'center',
         gap: 12,
-        width: '100%',
+        width: 'calc(100% - 24px)',
         minHeight: 44,
-        // Left accent border is always laid out so the label never shifts.
-        padding: '10px 24px',
-        borderLeft: `2px solid ${isActive ? tokens.accent : 'transparent'}`,
-        paddingLeft: 22,
-        backgroundColor: isActive
-          ? alpha(tokens.secondaryContainer, 30)
-          : hovered
-            ? tokens.elevated
-            : 'transparent',
+        margin: '2px 12px',
+        padding: '10px 12px',
+        borderRadius: radii.control,
+        backgroundColor: isActive ? tokens.surfaceContainerHigh : 'transparent',
         color: isActive ? tokens.primary : tokens.onSurfaceVariant,
-        transition: 'background-color 150ms ease',
       }}
     >
-      <tab.icon size={20} stroke={1.5} />
-      <Text
-        size="sm"
-        style={{
-          color: 'inherit',
-          fontWeight: isActive ? 600 : 500,
-          letterSpacing: '0.02em',
-        }}
-      >
+      <tab.icon size={20} stroke={isActive ? 2 : 1.6} />
+      <Text style={{ ...textStyles.callout, color: 'inherit', fontWeight: isActive ? 600 : 500 }}>
         {tab.label}
       </Text>
     </UnstyledButton>

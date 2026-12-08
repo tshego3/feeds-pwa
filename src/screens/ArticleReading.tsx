@@ -1,11 +1,13 @@
-import { Box, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Button, Loader, Text, UnstyledButton } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconArrowLeft, IconArticle, IconBookmark, IconBookmarkFilled, IconCheck, IconExternalLink, IconSchool, IconShare, IconTextSize, IconX } from '@tabler/icons-react';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { FeedItem, LessonRequest } from '../types';
-import { SAFE_TOP, alpha, tokens } from '../theme';
+import { SAFE_TOP, alpha, radii, textStyles, tokens } from '../theme';
+import { pressableProps } from '../components/pressable';
 import { isBookmarked, addBookmark, removeBookmark } from '../db';
 import { useResolvedImage } from '../hooks/useResolvedImage';
+import { toParagraphs } from '../feed/htmlText';
 
 interface ArticleReadingProps {
   readonly article: FeedItem;
@@ -161,6 +163,7 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
   }
 
   const formattedDate = formatDate(article.pubDate);
+  const readingMinutes = estimateMinutes(article.description);
 
   return (
     <Box
@@ -174,185 +177,159 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
         backgroundColor: tokens.background,
       }}
     >
-      {/* Floating action bar (glassmorphic) */}
-      <Box style={{ padding: '16px 24px 0' }}>
-        <Box
+      {/* Frosted top bar, with the reading progress along its bottom edge */}
+      <Box
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 4,
+          padding: '6px clamp(8px, 2vw, 16px)',
+          backgroundColor: alpha(tokens.surface, 78),
+          backdropFilter: 'saturate(180%) blur(24px)',
+          WebkitBackdropFilter: 'saturate(180%) blur(24px)',
+          borderBottom: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+          zIndex: 1,
+        }}
+      >
+        <UnstyledButton
+          className="fd-pressable"
+          onClick={onBack}
           style={{
+            ...textStyles.subhead,
+            fontWeight: 600,
+            minHeight: 44,
+            padding: '0 14px 0 10px',
+            borderRadius: radii.pill,
+            color: tokens.primary,
             display: 'flex',
             alignItems: 'center',
-            gap: 20,
-            padding: '10px 24px',
-            backgroundColor: alpha(tokens.surfaceContainerLow, 80),
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            border: `1px solid ${tokens.outlineVariant}`,
-            borderRadius: 999,
+            gap: 6,
           }}
         >
-          <UnstyledButton
-            onClick={onBack}
+          <IconArrowLeft size={20} stroke={1.75} />
+          {showLabels ? 'Back to feed' : 'Back'}
+        </UnstyledButton>
+
+        <Box style={{ flex: 1 }} />
+
+        <BarIcon
+          label={bookmarked ? 'Remove bookmark' : 'Bookmark'}
+          active={bookmarked}
+          onClick={toggleBookmark}
+        >
+          {bookmarked ? <IconBookmarkFilled size={20} /> : <IconBookmark size={20} stroke={1.75} />}
+        </BarIcon>
+        <BarIcon label={linkCopied ? 'Link copied' : 'Share article'} active={linkCopied} onClick={shareArticle}>
+          {linkCopied ? <IconCheck size={20} /> : <IconShare size={20} stroke={1.75} />}
+        </BarIcon>
+        <BarIcon label="Change text size" active={fontScale !== 1.0} onClick={cycleFontSize}>
+          <IconTextSize size={20} stroke={1.75} />
+        </BarIcon>
+
+        {articleUrl && (
+          <>
+            <Box style={{ width: 1, height: 20, margin: '0 6px', backgroundColor: alpha(tokens.outlineVariant, 80) }} />
+            <BarIcon label="Learn: turn this article into a lesson" onClick={startLesson} active>
+              <IconSchool size={20} stroke={1.75} />
+            </BarIcon>
+            <UnstyledButton
+              onClick={openReader}
+              aria-label="Read full article"
+              className="fd-pressable"
+              style={{
+                ...textStyles.subhead,
+                fontWeight: 600,
+                minHeight: 44,
+                minWidth: 44,
+                marginLeft: 4,
+                padding: showLabels ? '0 16px' : 0,
+                borderRadius: radii.pill,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                whiteSpace: 'nowrap',
+                color: tokens.onPrimary,
+                backgroundColor: tokens.primary,
+              }}
+            >
+              <IconArticle size={18} stroke={1.75} />
+              {showLabels && 'Read full article'}
+            </UnstyledButton>
+          </>
+        )}
+
+        {/* Reading progress bar */}
+        <Box style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: 2 }}>
+          <Box
+            ref={progressRef}
             style={{
-              fontSize: 13,
-              fontWeight: 500,
-              color: tokens.onSurfaceVariant,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
+              height: '100%',
+              backgroundColor: tokens.primary,
+              transform: 'scaleX(0)',
+              transformOrigin: 'left',
             }}
-          >
-            <IconArrowLeft size={16} />
-            Back to feed
-          </UnstyledButton>
-
-          {/* Divider */}
-          <Box style={{ width: 1, height: 16, backgroundColor: tokens.outlineVariant }} />
-
-          <UnstyledButton
-            onClick={toggleBookmark}
-            style={{ color: bookmarked ? tokens.primary : tokens.onSurfaceVariant }}
-          >
-            {bookmarked ? <IconBookmarkFilled size={18} /> : <IconBookmark size={18} />}
-          </UnstyledButton>
-
-          <UnstyledButton
-            onClick={shareArticle}
-            aria-label={linkCopied ? 'Link copied' : 'Share article'}
-            style={{ color: linkCopied ? tokens.primary : tokens.onSurfaceVariant }}
-          >
-            {linkCopied ? <IconCheck size={18} /> : <IconShare size={18} />}
-          </UnstyledButton>
-
-          <UnstyledButton
-            onClick={cycleFontSize}
-            style={{ color: fontScale !== 1.0 ? tokens.primary : tokens.onSurfaceVariant }}
-          >
-            <IconTextSize size={18} />
-          </UnstyledButton>
-
-          {articleUrl && (
-            <>
-              {/* Divider */}
-              <Box
-                style={{
-                  width: 1,
-                  height: 16,
-                  marginLeft: 'auto',
-                  backgroundColor: tokens.outlineVariant,
-                }}
-              />
-
-              <UnstyledButton
-                onClick={startLesson}
-                aria-label="Learn: turn this article into a lesson"
-                style={{
-                  fontSize: 13,
-                  fontWeight: 500,
-                  color: tokens.primary,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <IconSchool size={18} />
-                {showLabels && 'Learn'}
-              </UnstyledButton>
-
-              <UnstyledButton
-                onClick={openReader}
-                aria-label="Read full article"
-                style={{
-                  fontSize: 13,
-                  fontWeight: 500,
-                  color: tokens.primary,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <IconArticle size={18} />
-                {showLabels && 'Read full article'}
-              </UnstyledButton>
-            </>
-          )}
+          />
         </Box>
-      </Box>
-
-      {/* Reading progress bar */}
-      <Box style={{ height: 2, backgroundColor: tokens.outlineVariant }}>
-        <Box
-          ref={progressRef}
-          style={{
-            height: '100%',
-            backgroundColor: tokens.primary,
-            transform: 'scaleX(0)',
-            transformOrigin: 'left',
-          }}
-        />
       </Box>
 
       {/* Scrollable content */}
       <Box
         ref={scrollRef}
         onScroll={onScroll}
-        style={{ flex: 1, overflow: 'auto', overscrollBehavior: 'contain', padding: '0 0 80px' }}
+        style={{ flex: 1, overflow: 'auto', overscrollBehavior: 'contain', padding: '0 0 96px' }}
       >
-        <Box style={{ maxWidth: 720, margin: '0 auto', paddingTop: 32 }}>
-          {/* Metadata */}
-          <Box style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 24px 16px' }}>
-            <Box
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                letterSpacing: '0.05em',
-                color: tokens.onSurface,
-                backgroundColor: tokens.surfaceContainerHigh,
-                padding: '4px 10px',
-                borderRadius: 999,
-              }}
-            >
-              {feedTitle}
+        <Box component="article" style={{ maxWidth: 880, margin: '0 auto', paddingTop: 'clamp(28px, 5vw, 56px)' }}>
+          <Box style={{ maxWidth: '68ch', margin: '0 auto', padding: '0 clamp(20px, 4vw, 24px)' }}>
+            {/* Kicker: source, date, reading time */}
+            <Box style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+              <Box
+                style={{
+                  ...textStyles.caption,
+                  color: tokens.onPrimary,
+                  backgroundColor: tokens.primary,
+                  padding: '5px 12px',
+                  borderRadius: radii.pill,
+                }}
+              >
+                {feedTitle}
+              </Box>
+              <Text style={{ ...textStyles.footnote, fontWeight: 500, color: tokens.onSurfaceVariant }}>
+                {[formattedDate, readingMinutes].filter(Boolean).join(' · ')}
+              </Text>
             </Box>
-            <Text style={{ fontSize: 11, color: tokens.onSurfaceVariant }}>
-              ·
-            </Text>
+
+            {/* Headline */}
             <Text
+              component="h1"
               style={{
-                fontSize: 11,
-                fontWeight: 600,
-                letterSpacing: '0.05em',
-                color: tokens.onSurfaceVariant,
+                ...textStyles.display,
+                fontSize: 'clamp(30px, 5vw, 46px)',
+                lineHeight: 1.1,
+                margin: '0 0 clamp(24px, 4vw, 36px)',
+                color: tokens.primary,
               }}
             >
-              {formattedDate}
+              {article.title}
             </Text>
           </Box>
 
-          {/* Headline */}
-          <Text
-            style={{
-              fontSize: 32,
-              fontWeight: 600,
-              letterSpacing: '-0.02em',
-              lineHeight: 1.2,
-              color: tokens.primary,
-              padding: '0 24px 24px',
-            }}
-          >
-            {article.title}
-          </Text>
-
           {/* Hero image (full color; tap to open viewer) */}
           {imageUrl && (
-            <Box style={{ padding: '0 24px 32px' }}>
+            <Box style={{ padding: '0 clamp(12px, 3vw, 24px) clamp(28px, 4vw, 40px)' }}>
               <Box
-                onClick={() => setViewerOpen(true)}
+                component="figure"
+                className="fd-card"
+                aria-label="Open image full screen"
+                {...pressableProps(() => setViewerOpen(true))}
                 style={{
-                  height: 300,
-                  borderRadius: 12,
+                  margin: 0,
+                  aspectRatio: '16 / 9',
+                  borderRadius: radii.card,
                   overflow: 'hidden',
-                  border: `1px solid ${tokens.outlineVariant}`,
+                  border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+                  backgroundColor: tokens.surfaceContainerHigh,
                   cursor: 'zoom-in',
                 }}
               >
@@ -363,6 +340,7 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
+                    display: 'block',
                   }}
                 />
               </Box>
@@ -370,16 +348,27 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
           )}
 
           {/* Article body */}
-          <Box style={{ padding: '0 24px 32px' }}>
-            <Text
-              style={{
-                fontSize: 20 * fontScale,
-                lineHeight: 1.8,
-                color: tokens.onSurface,
-              }}
-            >
-              {article.description}
-            </Text>
+          <Box style={{ maxWidth: '68ch', margin: '0 auto', padding: '0 clamp(20px, 4vw, 24px)' }}>
+            {toParagraphs(article.description ?? '').map((paragraph, i) => (
+              <Text
+                key={i}
+                component="p"
+                style={{
+                  fontSize: 18 * fontScale,
+                  lineHeight: 1.75,
+                  letterSpacing: '-0.003em',
+                  whiteSpace: 'pre-line',
+                  margin: '0 0 1.1em',
+                  color: tokens.onSurface,
+                }}
+              >
+                {paragraph}
+              </Text>
+            ))}
+
+            {articleUrl && (
+              <ContinueReading hostname={articleUrl.hostname} onRead={openReader} onLearn={startLesson} />
+            )}
           </Box>
         </Box>
       </Box>
@@ -401,43 +390,49 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 16,
-              padding: '12px 16px',
-              borderBottom: `1px solid ${tokens.outlineVariant}`,
+              gap: 8,
+              padding: '6px 8px',
+              backgroundColor: alpha(tokens.surface, 78),
+              backdropFilter: 'saturate(180%) blur(24px)',
+              WebkitBackdropFilter: 'saturate(180%) blur(24px)',
+              borderBottom: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
             }}
           >
-            <UnstyledButton
-              onClick={closeReader}
-              aria-label="Close full article"
-              style={{ color: tokens.onSurfaceVariant, display: 'flex' }}
-            >
-              <IconX size={20} />
-            </UnstyledButton>
+            <BarIcon label="Close full article" onClick={closeReader}>
+              <IconX size={20} stroke={1.75} />
+            </BarIcon>
 
-            <Text
-              style={{
-                flex: 1,
-                fontSize: 13,
-                fontWeight: 500,
-                color: tokens.onSurfaceVariant,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {articleUrl.hostname}
-            </Text>
+            <Box style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center' }}>
+              <Text
+                style={{
+                  ...textStyles.footnote,
+                  fontWeight: 600,
+                  color: tokens.onSurfaceVariant,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  padding: '6px 14px',
+                  borderRadius: radii.pill,
+                  backgroundColor: tokens.surfaceContainerHigh,
+                  maxWidth: '100%',
+                }}
+              >
+                {articleUrl.hostname}
+              </Text>
+            </Box>
 
-            <UnstyledButton
+            <ActionIcon
               component="a"
               href={articleUrl.href}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Open in browser"
-              style={{ color: tokens.onSurfaceVariant, display: 'flex' }}
+              variant="subtle"
+              size={44}
+              style={{ color: tokens.primary }}
             >
-              <IconExternalLink size={18} />
-            </UnstyledButton>
+              <IconExternalLink size={20} stroke={1.75} />
+            </ActionIcon>
           </Box>
 
           <Box style={{ flex: 1, position: 'relative' }}>
@@ -465,7 +460,8 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
                   backgroundColor: tokens.background,
                 }}
               >
-                <Text style={{ fontSize: 15, color: tokens.onSurfaceVariant }}>
+                {frameStatus === 'loading' && <Loader color="gray" size="sm" />}
+                <Text style={{ ...textStyles.callout, color: tokens.onSurfaceVariant, maxWidth: 360 }}>
                   {frameStatus === 'loading'
                     ? 'Loading article...'
                     : 'This site does not allow reading inside the app.'}
@@ -477,16 +473,22 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
                     href={articleUrl.href}
                     target="_blank"
                     rel="noopener noreferrer"
+                    className="fd-pressable"
                     style={{
-                      fontSize: 15,
-                      fontWeight: 500,
+                      ...textStyles.callout,
+                      fontWeight: 600,
+                      minHeight: 44,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
                       color: tokens.onPrimary,
                       backgroundColor: tokens.primary,
-                      padding: '10px 20px',
-                      borderRadius: 999,
+                      padding: '10px 22px',
+                      borderRadius: radii.pill,
                     }}
                   >
                     Open in browser
+                    <IconExternalLink size={16} />
                   </UnstyledButton>
                 )}
               </Box>
@@ -506,7 +508,9 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: tokens.background,
+            backgroundColor: alpha(tokens.scrim, 94),
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
             cursor: 'zoom-out',
           }}
         >
@@ -519,26 +523,108 @@ export function ArticleReading({ article, feedTitle, onBack, onStartLesson }: Ar
               objectFit: 'contain',
             }}
           />
-          <UnstyledButton
+          <ActionIcon
             onClick={() => setViewerOpen(false)}
             aria-label="Close image viewer"
+            size={44}
+            variant="subtle"
             style={{
               position: 'absolute',
               top: `calc(16px + ${SAFE_TOP})`,
               right: 16,
-              padding: 10,
-              borderRadius: 999,
-              backgroundColor: alpha(tokens.surfaceContainerLow, 80),
-              color: tokens.primary,
-              display: 'flex',
+              backgroundColor: alpha(tokens.onScrim, 15),
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              color: tokens.onScrim,
             }}
           >
             <IconX size={20} />
-          </UnstyledButton>
+          </ActionIcon>
         </Box>
       )}
     </Box>
   );
+}
+
+interface BarIconProps {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly active?: boolean;
+  readonly children: React.ReactNode;
+}
+
+// 44px icon button for the frosted top bars.
+function BarIcon({ label, onClick, active = false, children }: BarIconProps) {
+  return (
+    <ActionIcon
+      variant="subtle"
+      size={44}
+      aria-label={label}
+      onClick={onClick}
+      style={{ color: active ? tokens.primary : tokens.onSurfaceVariant }}
+    >
+      {children}
+    </ActionIcon>
+  );
+}
+
+interface ContinueReadingProps {
+  readonly hostname: string;
+  readonly onRead: () => void;
+  readonly onLearn: () => void;
+}
+
+// End-of-summary card: the feed only carries a summary, so the natural next
+// step is the full article (or a lesson built from it).
+function ContinueReading({ hostname, onRead, onLearn }: ContinueReadingProps) {
+  return (
+    <Box
+      style={{
+        marginTop: 40,
+        padding: 20,
+        borderRadius: radii.card,
+        backgroundColor: tokens.surfaceContainerLow,
+        border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 16,
+      }}
+    >
+      <Box>
+        <Text style={{ ...textStyles.headline, color: tokens.primary }}>Continue reading</Text>
+        <Text style={{ ...textStyles.footnote, color: tokens.onSurfaceVariant, marginTop: 4 }}>
+          The full story is on {hostname}
+        </Text>
+      </Box>
+      <Box style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Button
+          size="md"
+          onClick={onRead}
+          leftSection={<IconArticle size={18} />}
+          style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}
+        >
+          Read full article
+        </Button>
+        <Button
+          size="md"
+          variant="default"
+          onClick={onLearn}
+          leftSection={<IconSchool size={18} />}
+          style={{ backgroundColor: 'transparent', color: tokens.primary, borderColor: tokens.outlineVariant }}
+        >
+          Learn from it
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+// "4 min read", from the summary text at ~230 words a minute. Empty for very
+// short summaries, where a reading time adds nothing.
+function estimateMinutes(text: string | undefined): string {
+  const words = text?.trim().split(/\s+/).length ?? 0;
+  if (words < 120) return '';
+  return `${Math.max(1, Math.round(words / 230))} min read`;
 }
 
 // Feed links are untrusted input, and an iframe src accepts scheme handlers a

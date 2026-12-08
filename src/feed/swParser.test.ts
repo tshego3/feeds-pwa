@@ -90,3 +90,19 @@ describe('parseFeedXmlSw', () => {
     expect(parseFeedXmlSw('<html><body>Blocked</body></html>', 1)).toEqual([]);
   });
 });
+
+describe('description paragraphs', () => {
+  it('keeps paragraph breaks in raw and entity-encoded HTML', () => {
+    const rss = (desc: string) =>
+      `<rss><channel><item><title>T</title><link>https://x.example/a</link><description>${desc}</description></item></channel></rss>`;
+    const raw = parseFeedXmlSw(rss('<![CDATA[<div>Summary</div><div>Seventh Heaven</div>]]>'), 1);
+    const encoded = parseFeedXmlSw(rss('&lt;p&gt;First&lt;/p&gt;&lt;p&gt;Second&lt;/p&gt;'), 1);
+    expect(raw[0]?.description).toBe('Summary\n\nSeventh Heaven');
+    expect(encoded[0]?.description).toBe('First\n\nSecond');
+  });
+
+  it('keeps escaped angle brackets in plain-text descriptions', () => {
+    const rss = `<rss><channel><item><title>T</title><link>https://x.example/a</link><description>a &lt; b and c &gt; d</description></item></channel></rss>`;
+    expect(parseFeedXmlSw(rss, 1)[0]?.description).toBe('a < b and c > d');
+  });
+});

@@ -1,6 +1,6 @@
 import { Box, Text } from '@mantine/core';
 import type { SummarySource } from '../../types';
-import { tokens } from '../../theme';
+import { radii, textStyles, tokens } from '../../theme';
 
 interface TextSummaryListProps {
   readonly summary: readonly string[];
@@ -17,21 +17,37 @@ export function TextSummaryList({ summary, source }: TextSummaryListProps) {
     <Box>
       <Text
         style={{
-          fontSize: 11,
-          fontWeight: 600,
-          letterSpacing: '0.08em',
+          ...textStyles.caption,
+          letterSpacing: '0.06em',
           textTransform: 'uppercase',
-          color: tokens.textSecondary,
-          marginBottom: 12,
+          color: tokens.onSurfaceVariant,
+          marginBottom: 16,
         }}
       >
         {SOURCE_LABELS[source]}
       </Text>
-      <Box component="ol" style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <Box component="ol" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {summary.map((sentence, i) => (
-          <Text component="li" key={i} style={{ fontSize: 16, lineHeight: 1.6, color: tokens.onSurface }}>
-            {sentence}
-          </Text>
+          <Box component="li" key={i} style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+            <Box
+              aria-hidden
+              style={{
+                ...textStyles.caption,
+                width: 26,
+                height: 26,
+                flexShrink: 0,
+                marginTop: 1,
+                borderRadius: radii.pill,
+                display: 'grid',
+                placeItems: 'center',
+                color: tokens.primary,
+                backgroundColor: tokens.surfaceContainerHigh,
+              }}
+            >
+              {i + 1}
+            </Box>
+            <Text style={{ ...textStyles.body, lineHeight: 1.65, color: tokens.onSurface }}>{sentence}</Text>
+          </Box>
         ))}
       </Box>
     </Box>

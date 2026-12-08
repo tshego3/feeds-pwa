@@ -1,6 +1,6 @@
 import { Paper, Text } from '@mantine/core';
 import type { LessonCard } from '../../types';
-import { tokens } from '../../theme';
+import { alpha, radii, textStyles, tokens } from '../../theme';
 
 interface LessonCardViewProps {
   readonly card: LessonCard;
@@ -10,29 +10,35 @@ interface LessonCardViewProps {
 export function LessonCardView({ card, label = 'Key idea' }: LessonCardViewProps) {
   return (
     <Paper
-      radius={16}
-      p="lg"
+      radius={radii.card}
       style={{
-        minHeight: 260,
+        minHeight: 280,
+        height: '100%',
+        padding: 'clamp(22px, 4vw, 32px)',
         display: 'flex',
         flexDirection: 'column',
-        gap: 16,
+        gap: 20,
         backgroundColor: tokens.surfaceContainerLow,
-        border: `1px solid ${tokens.outlineVariant}`,
+        border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
       }}
     >
       <Text
         style={{
-          fontSize: 11,
-          fontWeight: 600,
-          letterSpacing: '0.08em',
+          ...textStyles.caption,
+          alignSelf: 'flex-start',
+          letterSpacing: '0.06em',
           textTransform: 'uppercase',
-          color: tokens.textSecondary,
+          padding: '5px 12px',
+          borderRadius: radii.pill,
+          color: tokens.primary,
+          backgroundColor: tokens.surfaceContainerHigh,
         }}
       >
         {label} {card.index + 1}
       </Text>
-      <Text style={{ fontSize: 20, lineHeight: 1.6, color: tokens.primary }}>{card.text}</Text>
+      <Text style={{ fontSize: 'clamp(19px, 2.6vw, 23px)', fontWeight: 500, lineHeight: 1.5, letterSpacing: '-0.01em', color: tokens.primary }}>
+        {card.text}
+      </Text>
     </Paper>
   );
 }

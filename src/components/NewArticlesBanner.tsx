@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Box, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Text } from '@mantine/core';
 import { IconNews, IconX } from '@tabler/icons-react';
-import { SAFE_TOP, alpha, tokens } from '../theme';
+import { SAFE_TOP, alpha, radii, textStyles, tokens } from '../theme';
 
 interface NewArticlesBannerProps {
   readonly count: number;
@@ -38,19 +38,28 @@ export function NewArticlesBanner({ count, onDismiss }: NewArticlesBannerProps) 
           display: 'flex',
           alignItems: 'center',
           gap: 12,
-          padding: '12px 16px',
+          minHeight: 44,
+          padding: '0 0 0 18px',
           backgroundColor: alpha(tokens.primary, 95),
-          borderRadius: 12,
+          borderRadius: radii.pill,
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
         }}
       >
         <IconNews size={18} color={tokens.onPrimary} />
-        <Text style={{ fontSize: 15, fontWeight: 500, color: tokens.onPrimary }}>
+        <Text style={{ ...textStyles.subhead, fontWeight: 600, color: tokens.onPrimary }}>
           New articles available
         </Text>
         <Box style={{ flex: 1 }} />
-        <UnstyledButton onClick={onDismiss} style={{ color: tokens.onPrimary, display: 'flex' }}>
-          <IconX size={14} />
-        </UnstyledButton>
+        <ActionIcon
+          variant="transparent"
+          size={44}
+          aria-label="Dismiss"
+          onClick={onDismiss}
+          style={{ color: tokens.onPrimary }}
+        >
+          <IconX size={16} />
+        </ActionIcon>
       </Box>
     </Box>
   );

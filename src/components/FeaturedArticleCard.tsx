@@ -1,9 +1,11 @@
-import { Box, Text, UnstyledButton } from '@mantine/core';
-import { IconBookmark, IconBookmarkFilled, IconExternalLink } from '@tabler/icons-react';
+import { ActionIcon, Box, Text } from '@mantine/core';
+import { IconArrowUpRight, IconBookmark, IconBookmarkFilled, IconExternalLink } from '@tabler/icons-react';
 import type { FeedItem } from '../types';
-import { alpha, tokens } from '../theme';
+import { alpha, radii, textStyles, tokens } from '../theme';
 import { useResolvedImage } from '../hooks/useResolvedImage';
 import { ArticleImage, sourceLabel } from './ArticleImage';
+import { relativeDate } from './dateLabels';
+import { CardTitle } from './CardTitle';
 
 interface FeaturedArticleCardProps {
   readonly article: FeedItem;
@@ -15,6 +17,8 @@ interface FeaturedArticleCardProps {
   readonly sourceTitle?: string;
 }
 
+// Hero card: full-bleed photo with a dark scrim, so the white text reads in
+// both color schemes. Without a photo it falls back to a tonal surface.
 export function FeaturedArticleCard({
   article,
   onSelect,
@@ -24,10 +28,14 @@ export function FeaturedArticleCard({
   sourceTitle,
 }: FeaturedArticleCardProps) {
   const imageUrl = useResolvedImage(article, suppressHeroImage);
-  const formattedDate = article.pubDate ? formatDate(article.pubDate) : '';
+  const onPhoto = !suppressHeroImage;
+  const ink = onPhoto ? tokens.onScrim : tokens.primary;
+  const label = sourceLabel(article.link, sourceTitle);
 
   return (
     <Box
+      component="article"
+      className="fd-card"
       onClick={() => onSelect(article)}
       style={{
         position: 'relative',
@@ -35,152 +43,145 @@ export function FeaturedArticleCard({
         flexDirection: 'column',
         justifyContent: 'flex-end',
         overflow: 'hidden',
-        borderRadius: 16,
-        border: `1px solid ${tokens.outlineVariant}`,
-        minHeight: suppressHeroImage ? 200 : 380,
+        borderRadius: radii.card,
+        border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+        minHeight: onPhoto ? 'clamp(380px, 56vh, 540px)' : 240,
+        backgroundColor: tokens.surfaceContainerLow,
         cursor: 'pointer',
+        isolation: 'isolate',
       }}
     >
-      {/* Background image (grayscale), or the source placeholder when the
-          feed has no usable image */}
-      {!suppressHeroImage && (
-        <Box style={{ position: 'absolute', inset: 0 }}>
-          <ArticleImage src={imageUrl} label={sourceLabel(article.link, sourceTitle)} grayscale backdrop />
-        </Box>
-      )}
-
-      {/* Solid background when hero images are switched off */}
-      {suppressHeroImage && (
-        <Box
-          style={{
-            position: 'absolute',
-            inset: 0,
-            backgroundColor: tokens.surfaceContainerLow,
-          }}
-        />
-      )}
-
-      {/* Gradient overlay */}
-      <Box
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: `linear-gradient(to top, ${tokens.background} 0%, ${alpha(tokens.background, 40)} 40%, transparent 100%)`,
-        }}
-      />
-
-      {/* Content overlay */}
-      <Box
-        style={{
-          position: 'relative',
-          padding: 24,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-        }}
-      >
-        {/* Metadata row */}
-        <Box style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {onPhoto && (
+        <>
+          <Box style={{ position: 'absolute', inset: 0, zIndex: -1 }}>
+            <ArticleImage src={imageUrl} label={label} grayscale backdrop />
+          </Box>
           <Box
+            aria-hidden
             style={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              backgroundColor: tokens.primary,
-              flexShrink: 0,
+              position: 'absolute',
+              inset: 0,
+              zIndex: -1,
+              background: `linear-gradient(to top, ${alpha(tokens.scrim, 88)} 0%, ${alpha(tokens.scrim, 45)} 45%, transparent 75%)`,
             }}
           />
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              letterSpacing: '0.05em',
-              color: tokens.onSurfaceVariant,
-              textTransform: 'uppercase',
-            }}
-          >
-            {formattedDate}
-          </Text>
-        </Box>
+        </>
+      )}
 
-        {/* Title */}
-        <Text
-          lineClamp={3}
+      <Box style={{ padding: 'clamp(20px, 3vw, 32px)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <MetaRow label={label} date={relativeDate(article.pubDate)} onPhoto={onPhoto} />
+        <CardTitle
+          as="h2"
+          lines={3}
           style={{
-            fontSize: 32,
-            fontWeight: 600,
-            letterSpacing: '-0.02em',
-            lineHeight: 1.2,
-            color: tokens.primary,
+            ...textStyles.display,
+            fontSize: 'clamp(24px, 3.2vw, 38px)',
+            lineHeight: 1.12,
+            color: ink,
+            maxWidth: 860,
           }}
         >
           {article.title}
-        </Text>
-
-        {/* Description */}
+        </CardTitle>
         {article.description && (
           <Text
             lineClamp={2}
-            style={{
-              fontSize: 17,
-              lineHeight: 1.5,
-              color: tokens.onSurfaceVariant,
-            }}
+            style={{ ...textStyles.callout, color: onPhoto ? alpha(tokens.onScrim, 80) : tokens.onSurfaceVariant, maxWidth: 720 }}
           >
             {article.description}
           </Text>
         )}
-
-        {/* Action row */}
-        <Box style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Box style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
           <Box
+            aria-hidden
             style={{
-              display: 'flex',
+              ...textStyles.subhead,
+              fontWeight: 600,
+              display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              padding: '10px 16px',
-              borderRadius: 999,
-              backgroundColor: tokens.primary,
-              color: tokens.onPrimary,
-              fontSize: 13,
-              fontWeight: 500,
+              padding: '10px 18px',
+              borderRadius: radii.pill,
+              backgroundColor: ink,
+              color: onPhoto ? tokens.scrim : tokens.onPrimary,
             }}
           >
-            Read Article
+            Read article
+            <IconArrowUpRight size={16} stroke={2} />
           </Box>
           <Box style={{ flex: 1 }} />
           {onToggleBookmark && (
-            <UnstyledButton
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleBookmark(article);
-              }}
-              style={{ padding: 8, color: isBookmarked ? tokens.primary : tokens.onSurfaceVariant }}
+            <RoundAction
+              label={isBookmarked ? 'Remove bookmark' : 'Bookmark'}
+              onPhoto={onPhoto}
+              onPress={() => onToggleBookmark(article)}
             >
-              {isBookmarked ? <IconBookmarkFilled size={20} /> : <IconBookmark size={20} />}
-            </UnstyledButton>
+              {isBookmarked ? <IconBookmarkFilled size={18} /> : <IconBookmark size={18} />}
+            </RoundAction>
           )}
-          <UnstyledButton
-            onClick={(e) => {
-              e.stopPropagation();
-              window.open(article.link, '_blank', 'noopener,noreferrer');
-            }}
-            style={{ padding: 8, color: tokens.onSurfaceVariant }}
+          <RoundAction
+            label="Open in browser"
+            onPhoto={onPhoto}
+            onPress={() => window.open(article.link, '_blank', 'noopener,noreferrer')}
           >
-            <IconExternalLink size={20} />
-          </UnstyledButton>
+            <IconExternalLink size={18} />
+          </RoundAction>
         </Box>
       </Box>
     </Box>
   );
 }
 
-function formatDate(dateStr: string): string {
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr.substring(0, 16);
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  } catch {
-    return dateStr.substring(0, 16);
-  }
+function MetaRow({ label, date, onPhoto }: { readonly label: string; readonly date: string; readonly onPhoto: boolean }) {
+  return (
+    <Box style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <Box
+        style={{
+          ...textStyles.caption,
+          padding: '5px 10px',
+          borderRadius: radii.pill,
+          color: onPhoto ? tokens.onScrim : tokens.primary,
+          backgroundColor: onPhoto ? alpha(tokens.onScrim, 18) : tokens.surfaceContainerHigh,
+          backdropFilter: onPhoto ? 'blur(12px)' : undefined,
+          WebkitBackdropFilter: onPhoto ? 'blur(12px)' : undefined,
+        }}
+      >
+        {label}
+      </Box>
+      {date && (
+        <Text style={{ ...textStyles.caption, fontWeight: 500, color: onPhoto ? alpha(tokens.onScrim, 75) : tokens.onSurfaceVariant }}>
+          {date}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
+interface RoundActionProps {
+  readonly label: string;
+  readonly onPhoto: boolean;
+  readonly onPress: () => void;
+  readonly children: React.ReactNode;
+}
+
+function RoundAction({ label, onPhoto, onPress, children }: RoundActionProps) {
+  return (
+    <ActionIcon
+      size={44}
+      variant="subtle"
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onPress();
+      }}
+      style={{
+        color: onPhoto ? tokens.onScrim : tokens.primary,
+        backgroundColor: onPhoto ? alpha(tokens.onScrim, 15) : tokens.surfaceContainerHigh,
+        backdropFilter: onPhoto ? 'blur(12px)' : undefined,
+        WebkitBackdropFilter: onPhoto ? 'blur(12px)' : undefined,
+      }}
+    >
+      {children}
+    </ActionIcon>
+  );
 }

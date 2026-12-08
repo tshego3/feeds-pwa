@@ -11,7 +11,7 @@ import {
   IconVolume,
 } from '@tabler/icons-react';
 import type { FeedCard } from '../../types';
-import { alpha, tokens } from '../../theme';
+import { alpha, motion, radii, textStyles, tokens } from '../../theme';
 
 export interface CardActions {
   readonly onSave?: () => void;
@@ -63,24 +63,29 @@ export function FeedCardFrame(props: FeedCardFrameProps) {
             minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
-            borderRadius: 24,
+            borderRadius: radii.sheet,
             overflow: 'hidden',
             backgroundColor: tokens.surfaceContainerLow,
-            border: `1px solid ${tokens.outlineVariant}`,
+            border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
           }}
         >
-          <Text
-            style={{
-              padding: '16px 20px 0',
-              fontSize: 11,
-              fontWeight: 600,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: tokens.textSecondary,
-            }}
-          >
-            {label}
-          </Text>
+          <Box style={{ padding: '16px 20px 0' }}>
+            <Text
+              component="span"
+              style={{
+                ...textStyles.caption,
+                display: 'inline-block',
+                padding: '5px 12px',
+                borderRadius: radii.pill,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                color: tokens.primary,
+                backgroundColor: tokens.surfaceContainerHigh,
+              }}
+            >
+              {label}
+            </Text>
+          </Box>
           {children}
           {/* Phones: actions sit in a row under the content, so they never
               cover text. Desktop: a rail beside the card. */}
@@ -111,7 +116,7 @@ function ActionRail({ isSaved, isDesktop, openLabel, ...actions }: RailProps) {
               justifyContent: 'space-around',
               gap: 4,
               padding: '8px 12px 12px',
-              borderTop: `1px solid ${tokens.outlineVariant}`,
+              borderTop: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
               flexShrink: 0,
             }
       }
@@ -156,9 +161,10 @@ function RailButton({ label, onClick, active = false, children }: RailButtonProp
       aria-pressed={active ? true : undefined}
       onClick={onClick}
       style={{
-        backgroundColor: alpha(tokens.elevated, 90),
-        color: active ? tokens.accent : tokens.onSurface,
-        border: `1px solid ${tokens.outlineVariant}`,
+        backgroundColor: active ? tokens.primary : tokens.surfaceContainerHigh,
+        color: active ? tokens.onPrimary : tokens.onSurface,
+        border: `1px solid ${active ? tokens.primary : alpha(tokens.outlineVariant, 60)}`,
+        transition: `background-color ${motion.fast} ${motion.ease}, color ${motion.fast} ${motion.ease}`,
       }}
     >
       {children}

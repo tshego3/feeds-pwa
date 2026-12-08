@@ -40,8 +40,15 @@ Full specification lives in `docs/design-system.md`. `src/theme/` is the single 
 
 ## Shape and Spacing
 
-1. Rounded corners: 8px standard, 16px cards, 24px outer wrappers.
+1. Rounded corners come from `radii` in `src/theme/`: 12px controls, 20px cards/panels, 28px sheets, pills for buttons/chips/tabs.
 2. 4px baseline grid. Container padding: 24px desktop, 16px mobile.
+
+## Type Scale and Interaction
+
+1. Use `textStyles` from `src/theme/` (display, title, headline, body, callout, subhead, footnote, caption). 12px is the minimum size.
+2. Top-level screens use `ScreenHeader`. Article dates use `relativeDate` (`src/components/dateLabels.ts`).
+3. Feed photos in article lists (hero, grid, compact rows, search results) use `ArticleImage grayscale`. Text over photos uses the `scrim`/`onScrim` tokens.
+4. Clickable cards: `className="fd-card"` + `pressableProps`; custom buttons/rows: `className="fd-pressable"`.
 
 ## Styling Rules
 

@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Box, Text, UnstyledButton, Skeleton, Stack } from '@mantine/core';
 import { IconRefresh, IconAlertTriangle, IconInbox } from '@tabler/icons-react';
-import { tokens } from '../theme';
+import { radii, textStyles, tokens } from '../theme';
 
 // Empty and error states follow one pattern (ProperUI empty-state layout):
 // a featured icon in a tonal ring, a title, a short description, and up to
@@ -42,9 +42,9 @@ function StatePanel({ icon: Icon, title, message, primary, secondary, role = 'st
       <Box
         aria-hidden
         style={{
-          width: 56,
-          height: 56,
-          borderRadius: 999,
+          width: 64,
+          height: 64,
+          borderRadius: radii.card,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -55,12 +55,12 @@ function StatePanel({ icon: Icon, title, message, primary, secondary, role = 'st
           outline: `8px solid ${tokens.surfaceContainerLow}`,
         }}
       >
-        <Icon size={26} stroke={1.5} />
+        <Icon size={28} stroke={1.6} />
       </Box>
-      <Text style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.01em', color: tokens.primary }}>
+      <Text style={{ ...textStyles.title, fontSize: 20, color: tokens.primary }}>
         {title}
       </Text>
-      <Text style={{ fontSize: 15, lineHeight: 1.6, color: tokens.onSurfaceVariant }}>{message}</Text>
+      <Text style={{ ...textStyles.callout, color: tokens.onSurfaceVariant }}>{message}</Text>
       {(primary ?? secondary) && (
         <Box style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 8 }}>
           {secondary && <StateButton action={secondary} />}
@@ -74,6 +74,7 @@ function StatePanel({ icon: Icon, title, message, primary, secondary, role = 'st
 function StateButton({ action, primary = false }: { readonly action: StateAction; readonly primary?: boolean }) {
   return (
     <UnstyledButton
+      className="fd-pressable"
       onClick={action.onClick}
       style={{
         display: 'flex',
@@ -81,9 +82,9 @@ function StateButton({ action, primary = false }: { readonly action: StateAction
         gap: 6,
         minHeight: 44,
         padding: '10px 20px',
-        borderRadius: 999,
-        fontSize: 14,
-        fontWeight: 500,
+        borderRadius: radii.pill,
+        ...textStyles.subhead,
+        fontWeight: 600,
         backgroundColor: primary ? tokens.primary : 'transparent',
         color: primary ? tokens.onPrimary : tokens.primary,
         border: primary ? 'none' : `1px solid ${tokens.outlineVariant}`,
@@ -127,15 +128,13 @@ export function EmptyState({ message, title = 'No articles found.', icon = IconI
 
 export function LoadingSkeleton() {
   return (
-    <Stack gap="md" p="lg" style={{ maxWidth: 720, margin: '0 auto' }}>
-      <Skeleton height={380} radius={16} />
-      <Box style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-        <Skeleton height={260} radius={16} />
-        <Skeleton height={260} radius={16} />
+    <Stack gap={20} style={{ maxWidth: 1440, margin: '0 auto', padding: 'clamp(20px, 4vw, 40px) clamp(16px, 3vw, 24px)' }}>
+      <Skeleton height={36} width={220} radius={radii.control} />
+      <Skeleton height="clamp(380px, 56vh, 540px)" radius={radii.card} />
+      <Box style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 20 }}>
+        <Skeleton height={300} radius={radii.card} />
+        <Skeleton height={300} radius={radii.card} />
       </Box>
-      <Skeleton height={80} radius={12} />
-      <Skeleton height={80} radius={12} />
-      <Skeleton height={80} radius={12} />
     </Stack>
   );
 }

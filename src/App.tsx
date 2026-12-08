@@ -3,7 +3,7 @@ import { AppShell, Box, UnstyledButton, Text, Overlay, ScrollArea, ActionIcon } 
 import { useMediaQuery } from '@mantine/hooks';
 import { IconSearch, IconMenu2 } from '@tabler/icons-react';
 import type { RssFeedModel, FeedMenuItem, FeedItem, LessonRequest, AppScreen } from './types';
-import { SAFE_TOP, alpha, tokens } from './theme';
+import { SAFE_TOP, alpha, motion, radii, textStyles, tokens } from './theme';
 import { getAllSubscriptions, isDbEmpty, seedSubscriptions, cacheArticles, getArticlesByFeed, pruneExpiredArticles, pruneSeen } from './db';
 import { pruneCatalogCache } from './learning/cache';
 import { fetchFeedXml, parseRssXml } from './feed';
@@ -254,14 +254,14 @@ export function App() {
         <AppShell.Navbar
           style={{
             backgroundColor: tokens.surfaceContainerLow,
-            borderRight: `1px solid ${tokens.outlineVariant}`,
+            borderRight: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
           }}
         >
-          <Box style={{ padding: '32px 16px 24px 24px', display: 'flex', alignItems: 'center' }}>
+          <Box style={{ padding: '28px 16px 20px 24px', display: 'flex', alignItems: 'center' }}>
             <Text
               style={{
                 flex: 1,
-                fontSize: 32,
+                fontSize: 28,
                 fontWeight: 700,
                 letterSpacing: '-0.05em',
                 color: tokens.primary,
@@ -278,8 +278,8 @@ export function App() {
             <Box
               style={{
                 height: 1,
-                margin: '8px 24px',
-                backgroundColor: tokens.outlineVariant,
+                margin: '12px 24px',
+                backgroundColor: alpha(tokens.outlineVariant, 60),
               }}
             />
             <FeedSidebar
@@ -329,19 +329,19 @@ export function App() {
               display: 'flex',
               alignItems: 'center',
               gap: 12,
-              padding: '12px 16px',
-              borderBottom: `1px solid ${tokens.outlineVariant}`,
-              backgroundColor: alpha(tokens.surface, 80),
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
+              padding: '6px 8px',
+              borderBottom: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+              backgroundColor: alpha(tokens.surface, 78),
+              backdropFilter: 'saturate(180%) blur(24px)',
+              WebkitBackdropFilter: 'saturate(180%) blur(24px)',
             }}
           >
-            <UnstyledButton onClick={() => setShowMobileDrawer(true)} style={{ color: tokens.primary }}>
-              <IconMenu2 size={20} stroke={1.5} />
-            </UnstyledButton>
+            <ActionIcon variant="subtle" size={44} aria-label="Open feed list" onClick={() => setShowMobileDrawer(true)} style={{ color: tokens.primary }}>
+              <IconMenu2 size={22} stroke={1.75} />
+            </ActionIcon>
             <Text
               style={{
-                fontSize: 24,
+                fontSize: 22,
                 fontWeight: 700,
                 letterSpacing: '-0.04em',
                 color: tokens.primary,
@@ -350,9 +350,9 @@ export function App() {
             >
               feeds
             </Text>
-            <UnstyledButton onClick={() => navigate('search')} style={{ color: tokens.primary }}>
-              <IconSearch size={20} stroke={1.5} />
-            </UnstyledButton>
+            <ActionIcon variant="subtle" size={44} aria-label="Search" onClick={() => navigate('search')} style={{ color: tokens.primary }}>
+              <IconSearch size={22} stroke={1.75} />
+            </ActionIcon>
           </Box>
         )}
 
@@ -367,27 +367,33 @@ export function App() {
             }}
           >
             <Overlay
-              opacity={0.4}
-              color={tokens.background}
+              opacity={0.5}
+              color={tokens.scrim}
+              blur={2}
               onClick={() => setShowMobileDrawer(false)}
               style={{ position: 'absolute', inset: 0, zIndex: 0 }}
             />
+            {/* Material 3 modal navigation drawer: rounded trailing edge. */}
             <Box
+              role="dialog"
+              aria-label="Feeds"
               style={{
                 position: 'relative',
                 zIndex: 1,
-                width: 272,
+                width: 'min(320px, 86vw)',
                 height: '100%',
                 backgroundColor: tokens.surfaceContainerLow,
-                borderRight: `1px solid ${tokens.outlineVariant}`,
+                borderRight: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+                borderRadius: `0 ${radii.sheet}px ${radii.sheet}px 0`,
+                overflow: 'hidden',
                 display: 'flex',
                 flexDirection: 'column',
               }}
             >
-              <Box style={{ padding: `calc(32px + ${SAFE_TOP}) 24px 24px`, borderBottom: `1px solid ${tokens.outlineVariant}` }}>
+              <Box style={{ padding: `calc(24px + ${SAFE_TOP}) 24px 16px` }}>
                 <Text
                   style={{
-                    fontSize: 32,
+                    fontSize: 28,
                     fontWeight: 700,
                     letterSpacing: '-0.05em',
                     color: tokens.primary,
@@ -482,13 +488,13 @@ export function App() {
             left: 0,
             right: 0,
             display: 'flex',
-            backgroundColor: alpha(tokens.surfaceContainerLow, 80),
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            borderTop: `1px solid ${tokens.outlineVariant}`,
+            backgroundColor: alpha(tokens.surfaceContainerLow, 78),
+            backdropFilter: 'saturate(180%) blur(24px)',
+            WebkitBackdropFilter: 'saturate(180%) blur(24px)',
+            borderTop: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
             zIndex: 100,
             // Clear the iPhone home indicator in standalone mode.
-            padding: '8px 0 calc(8px + env(safe-area-inset-bottom))',
+            padding: '6px 4px calc(6px + env(safe-area-inset-bottom))',
           }}
         >
           {navTabs.map((tab) => {
@@ -500,26 +506,32 @@ export function App() {
                 aria-current={isActive ? 'page' : undefined}
                 style={{
                   flex: 1,
+                  minHeight: 52,
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  padding: '4px 12px',
+                  justifyContent: 'center',
+                  gap: 4,
                   color: isActive ? tokens.primary : tokens.onSurfaceVariant,
+                  WebkitTapHighlightColor: 'transparent',
                 }}
               >
+                {/* Material 3 navigation bar: a pill behind the active icon. */}
                 <Box
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '4px 12px',
-                    borderRadius: 12,
-                    backgroundColor: isActive ? alpha(tokens.secondaryContainer, 50) : 'transparent',
+                    width: 56,
+                    height: 30,
+                    borderRadius: radii.pill,
+                    backgroundColor: isActive ? tokens.surfaceContainerHigh : 'transparent',
+                    transition: `background-color ${motion.base} ${motion.ease}`,
                   }}
                 >
-                  <tab.icon size={22} stroke={1.5} />
+                  <tab.icon size={22} stroke={isActive ? 2 : 1.6} />
                 </Box>
-                <Text style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.05em', marginTop: 4 }}>
+                <Text style={{ ...textStyles.caption, fontWeight: isActive ? 700 : 500, letterSpacing: 0 }}>
                   {tab.label}
                 </Text>
               </UnstyledButton>

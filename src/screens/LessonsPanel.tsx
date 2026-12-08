@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Box, Stack, Text } from '@mantine/core';
 import type { FeedItem, Lesson, LessonRequest } from '../types';
-import { tokens } from '../theme';
+import { textStyles, tokens } from '../theme';
 import { getAllSubscriptions } from '../db';
 import { useStreak } from '../hooks/useStreak';
 import { useLessonLibrary } from '../hooks/useLessonLibrary';
@@ -116,19 +116,10 @@ function SuggestionSection({ suggestions, feedTitles, onOpenLesson }: Suggestion
   );
 }
 
-function SectionHeading({ children }: { readonly children: string }) {
+// Section title inside a Library panel, e.g. "Continue" or "Finished".
+export function SectionHeading({ children }: { readonly children: string }) {
   return (
-    <Text
-      component="h2"
-      style={{
-        fontSize: 13,
-        fontWeight: 600,
-        letterSpacing: '0.05em',
-        textTransform: 'uppercase',
-        color: tokens.textSecondary,
-        margin: '0 0 8px',
-      }}
-    >
+    <Text component="h2" style={{ ...textStyles.title, fontSize: 20, color: tokens.primary, margin: '0 0 8px' }}>
       {children}
     </Text>
   );

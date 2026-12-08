@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { createTheme, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core';
 
 const dark: MantineColorsTuple = [
@@ -36,6 +37,9 @@ const DARK = {
   textSecondary: '#C4C7C8',
   accent: '#FFFFFF',
   border: '#444748',
+  // Over photos, text is white on a dark scrim in both color schemes.
+  scrim: '#000000',
+  onScrim: '#FFFFFF',
 } as const;
 
 type TokenName = keyof typeof DARK;
@@ -59,6 +63,8 @@ const LIGHT: Readonly<Record<TokenName, string>> = {
   textSecondary: '#4A4D50',
   accent: '#131313',
   border: '#D4D6D7',
+  scrim: '#000000',
+  onScrim: '#FFFFFF',
 };
 
 const TOKEN_NAMES = Object.keys(DARK) as TokenName[];
@@ -95,20 +101,45 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
   dark: toVariables(DARK),
 });
 
+// Type scale, adapted from the Apple HIG text styles. 12px is the floor:
+// nothing in the app renders smaller. Spread into a style prop, e.g.
+// style={{ ...textStyles.headline, color: tokens.primary }}.
+export const textStyles = {
+  display: { fontSize: 'clamp(28px, 4vw, 36px)', fontWeight: 700, letterSpacing: '-0.03em', lineHeight: 1.1 },
+  title: { fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2 },
+  headline: { fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.35 },
+  body: { fontSize: 16, lineHeight: 1.55 },
+  callout: { fontSize: 15, lineHeight: 1.5 },
+  subhead: { fontSize: 14, fontWeight: 500, lineHeight: 1.4 },
+  footnote: { fontSize: 13, lineHeight: 1.45 },
+  caption: { fontSize: 12, fontWeight: 600, letterSpacing: '0.02em', lineHeight: 1.3 },
+} as const satisfies Record<string, CSSProperties>;
+
+// Corner radii in px: controls (inputs, small buttons), cards and panels,
+// sheets and modals, and fully rounded pills.
+export const radii = { control: 12, card: 20, sheet: 28, pill: 999 } as const;
+
+// Material 3 "emphasized" easing; durations for hover/press and for larger moves.
+export const motion = {
+  ease: 'cubic-bezier(0.2, 0, 0, 1)',
+  fast: '150ms',
+  base: '240ms',
+} as const;
+
 export const theme = createTheme({
   primaryColor: 'dark',
   colors: { dark },
   fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
   headings: {
     fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   radius: {
-    xs: '4px',
+    xs: '6px',
     sm: '8px',
     md: '12px',
-    lg: '16px',
-    xl: '24px',
+    lg: '20px',
+    xl: '28px',
   },
   spacing: {
     xs: '4px',
@@ -117,7 +148,17 @@ export const theme = createTheme({
     lg: '24px',
     xl: '32px',
   },
-  defaultRadius: 'sm',
+  defaultRadius: 'md',
+  components: {
+    Button: { defaultProps: { radius: 'xl' }, styles: { root: { fontWeight: 600 } } },
+    ActionIcon: { defaultProps: { radius: 'xl' } },
+    Chip: { defaultProps: { radius: 'xl' } },
+    SegmentedControl: { defaultProps: { radius: 'xl' } },
+    Switch: { defaultProps: { size: 'md', withThumbIndicator: false } },
+    Modal: { defaultProps: { radius: 'lg', centered: true } },
+    TextInput: { defaultProps: { radius: 'md' } },
+    MultiSelect: { defaultProps: { radius: 'md' } },
+  },
   other: {
     tokens,
   },

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo } from 'react';
-import { ActionIcon, Anchor, Box, Skeleton, Stack, Tabs, Text } from '@mantine/core';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ActionIcon, Box, Skeleton, Stack, Tabs, Text, UnstyledButton } from '@mantine/core';
 import { IconArrowLeft, IconExternalLink } from '@tabler/icons-react';
 import type { Lesson, LessonRequest } from '../types';
-import { SAFE_TOP, tokens } from '../theme';
+import { SAFE_TOP, alpha, motion, radii, textStyles, tokens } from '../theme';
 import { SPEECH_RATES } from '../preferences';
 import { useLesson } from '../hooks/useLesson';
 import { useSpeech } from '../hooks/useSpeech';
@@ -63,7 +63,7 @@ export function LessonView({ request, onClose, onCompleted }: LessonViewProps) {
     >
       <LessonHeader title={request.title} onClose={onClose} />
       <Box style={{ flex: 1, overflow: 'auto', overscrollBehavior: 'contain' }}>
-        <Box style={{ maxWidth: 720, margin: '0 auto', padding: '16px 16px 80px' }}>
+        <Box style={{ maxWidth: 720, margin: '0 auto', padding: 'clamp(20px, 4vw, 32px) clamp(16px, 4vw, 24px) 96px' }}>
           {isLoading ? (
             <LessonSkeleton isBook={request.book !== undefined} />
           ) : errorMessage ? (
@@ -86,15 +86,17 @@ function LessonHeader({ title, onClose }: { readonly title: string; readonly onC
         display: 'flex',
         alignItems: 'center',
         gap: 8,
-        padding: '8px 8px',
-        borderBottom: `1px solid ${tokens.outlineVariant}`,
-        backgroundColor: tokens.surfaceContainerLow,
+        padding: '6px 8px',
+        borderBottom: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+        backgroundColor: alpha(tokens.surface, 78),
+        backdropFilter: 'saturate(180%) blur(24px)',
+        WebkitBackdropFilter: 'saturate(180%) blur(24px)',
       }}
     >
       <ActionIcon variant="subtle" size={44} aria-label="Close lesson" onClick={onClose} style={{ color: tokens.primary }}>
-        <IconArrowLeft size={20} />
+        <IconArrowLeft size={20} stroke={1.75} />
       </ActionIcon>
-      <Text lineClamp={1} style={{ flex: 1, fontSize: 15, fontWeight: 600, color: tokens.primary }}>
+      <Text lineClamp={1} style={{ ...textStyles.callout, flex: 1, fontWeight: 600, color: tokens.primary, paddingRight: 44, textAlign: 'center' }}>
         {title}
       </Text>
     </Box>
@@ -105,13 +107,13 @@ function LessonSkeleton({ isBook }: { readonly isBook: boolean }) {
   return (
     <Stack gap="md">
       {isBook && (
-        <Text aria-live="polite" style={{ fontSize: 14, color: tokens.textSecondary }}>
+        <Text aria-live="polite" style={{ ...textStyles.subhead, color: tokens.textSecondary }}>
           Summarizing this book. This can take up to a minute the first time.
         </Text>
       )}
-      <Skeleton height={180} radius={16} />
-      <Skeleton height={36} radius={8} />
-      <Skeleton height={260} radius={16} />
+      <Skeleton height={200} radius={radii.card} />
+      <Skeleton height={48} radius={radii.pill} />
+      <Skeleton height={280} radius={radii.card} />
     </Stack>
   );
 }
@@ -122,43 +124,30 @@ function LessonBody({ lesson, onComplete }: { readonly lesson: Lesson; readonly 
   return (
     <Stack gap="lg">
       {lesson.imageUrl && (
-        <Box style={{ height: 180, borderRadius: 16, overflow: 'hidden' }}>
-          <img src={lesson.imageUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <Box style={{ aspectRatio: '16 / 9', borderRadius: radii.card, overflow: 'hidden', backgroundColor: tokens.surfaceContainerHigh }}>
+          <img src={lesson.imageUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
         </Box>
       )}
       <Box>
-        <Text component="h1" style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.25, color: tokens.primary, margin: 0 }}>
+        <Text component="h1" style={{ ...textStyles.title, fontSize: 'clamp(24px, 4vw, 30px)', lineHeight: 1.15, color: tokens.primary, margin: 0 }}>
           {lesson.title}
         </Text>
-        <Text style={{ fontSize: 13, color: tokens.textSecondary, marginTop: 6 }}>
+        <Text style={{ ...textStyles.footnote, fontWeight: 500, color: tokens.textSecondary, marginTop: 8 }}>
           {lesson.feedTitle} · {lesson.readMinutes} min read
         </Text>
       </Box>
-      {/* keepMounted=false unmounts the Listen panel on tab change, which stops speech. */}
-      <Tabs defaultValue="cards" keepMounted={false} color="gray">
-        <Tabs.List grow>
-          <Tabs.Tab value="cards">Cards</Tabs.Tab>
-          <Tabs.Tab value="summary">Summary</Tabs.Tab>
-          <Tabs.Tab value="listen">Listen</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="cards" pt="lg">
-          <LessonCardCarousel cards={lesson.cards} title={lesson.title} isComplete={isComplete} onComplete={onComplete} />
-        </Tabs.Panel>
-        <Tabs.Panel value="summary" pt="lg">
-          <TextSummaryList summary={lesson.summary} source={lesson.summarySource} />
-        </Tabs.Panel>
-        <Tabs.Panel value="listen" pt="lg">
-          <ListenPanel summary={lesson.summary} onComplete={onComplete} />
-        </Tabs.Panel>
-      </Tabs>
-      <Anchor
-        href={lesson.link}
-        target="_blank"
-        rel="noopener noreferrer"
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, color: tokens.primary, fontSize: 14 }}
-      >
-        Read the original <IconExternalLink size={16} aria-hidden />
-      </Anchor>
+      <PillTabs
+        tabs={[
+          {
+            value: 'cards',
+            label: 'Cards',
+            panel: <LessonCardCarousel cards={lesson.cards} title={lesson.title} isComplete={isComplete} onComplete={onComplete} />,
+          },
+          { value: 'summary', label: 'Summary', panel: <TextSummaryList summary={lesson.summary} source={lesson.summarySource} /> },
+          { value: 'listen', label: 'Listen', panel: <ListenPanel summary={lesson.summary} onComplete={onComplete} /> },
+        ]}
+      />
+      <SourceLink href={lesson.link} label="Read the original" />
     </Stack>
   );
 }
@@ -171,46 +160,53 @@ function BookLessonBody({ lesson, onComplete }: { readonly lesson: Lesson; reado
   const ideaTexts = useMemo(() => lesson.cards.map((card) => card.text), [lesson.cards]);
   return (
     <Stack gap="lg">
-      <Box style={{ display: 'flex', gap: 16, alignItems: 'flex-end' }}>
+      <Box style={{ display: 'flex', gap: 20, alignItems: 'flex-end' }}>
         {lesson.imageUrl && (
-          <img src={lesson.imageUrl} alt="" style={{ width: 96, height: 144, objectFit: 'cover', borderRadius: 12, flexShrink: 0 }} />
+          <img
+            src={lesson.imageUrl}
+            alt=""
+            style={{
+              width: 104,
+              height: 156,
+              objectFit: 'cover',
+              borderRadius: radii.control + 2,
+              border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+              flexShrink: 0,
+            }}
+          />
         )}
         <Box style={{ minWidth: 0 }}>
-          <Text component="h1" style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.25, color: tokens.primary, margin: 0 }}>
+          <Text component="h1" style={{ ...textStyles.title, fontSize: 'clamp(24px, 4vw, 30px)', lineHeight: 1.15, color: tokens.primary, margin: 0 }}>
             {lesson.title}
           </Text>
-          <Text style={{ fontSize: 13, color: tokens.textSecondary, marginTop: 6 }}>
+          <Text style={{ ...textStyles.footnote, fontWeight: 500, color: tokens.textSecondary, marginTop: 8 }}>
             {lesson.author ?? lesson.feedTitle} · {lesson.cards.length} ideas · {lesson.readMinutes} min
           </Text>
         </Box>
       </Box>
-      <Tabs defaultValue="cards" keepMounted={false} color="gray">
-        <Tabs.List grow>
-          <Tabs.Tab value="cards">Ideas</Tabs.Tab>
-          <Tabs.Tab value="summary">Summary</Tabs.Tab>
-          <Tabs.Tab value="listen">Listen</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="cards" pt="lg">
-          <LessonCardCarousel cards={lesson.cards} title={lesson.title} isComplete={isComplete} onComplete={onComplete} cardLabel="Idea" />
-        </Tabs.Panel>
-        <Tabs.Panel value="summary" pt="lg">
-          <Stack gap="xl">
-            <TextSummaryList summary={lesson.summary} source={lesson.summarySource} />
-            {quotes.length > 0 && <QuoteList quotes={quotes} />}
-          </Stack>
-        </Tabs.Panel>
-        <Tabs.Panel value="listen" pt="lg">
-          <ListenPanel summary={ideaTexts} onComplete={onComplete} />
-        </Tabs.Panel>
-      </Tabs>
-      <Anchor
-        href={lesson.link}
-        target="_blank"
-        rel="noopener noreferrer"
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, color: tokens.primary, fontSize: 14 }}
-      >
-        Public domain text <IconExternalLink size={16} aria-hidden />
-      </Anchor>
+      <PillTabs
+        tabs={[
+          {
+            value: 'cards',
+            label: 'Ideas',
+            panel: (
+              <LessonCardCarousel cards={lesson.cards} title={lesson.title} isComplete={isComplete} onComplete={onComplete} cardLabel="Idea" />
+            ),
+          },
+          {
+            value: 'summary',
+            label: 'Summary',
+            panel: (
+              <Stack gap="xl">
+                <TextSummaryList summary={lesson.summary} source={lesson.summarySource} />
+                {quotes.length > 0 && <QuoteList quotes={quotes} />}
+              </Stack>
+            ),
+          },
+          { value: 'listen', label: 'Listen', panel: <ListenPanel summary={ideaTexts} onComplete={onComplete} /> },
+        ]}
+      />
+      <SourceLink href={lesson.link} label="Public domain text" />
     </Stack>
   );
 }
@@ -218,12 +214,26 @@ function BookLessonBody({ lesson, onComplete }: { readonly lesson: Lesson; reado
 function QuoteList({ quotes }: { readonly quotes: readonly string[] }) {
   return (
     <Box component="section">
-      <Text component="h2" style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: tokens.textSecondary, margin: '0 0 12px' }}>
+      <Text component="h2" style={{ ...textStyles.caption, letterSpacing: '0.06em', textTransform: 'uppercase', color: tokens.textSecondary, margin: '0 0 12px' }}>
         Quotes
       </Text>
       <Stack gap="md">
         {quotes.map((quote) => (
-          <Text key={quote} component="blockquote" style={{ margin: 0, paddingLeft: 12, borderLeft: `2px solid ${tokens.outlineVariant}`, fontSize: 16, lineHeight: 1.6, color: tokens.onSurface }}>
+          <Text
+            key={quote}
+            component="blockquote"
+            style={{
+              ...textStyles.body,
+              fontSize: 17,
+              fontStyle: 'italic',
+              margin: 0,
+              padding: '14px 18px',
+              borderRadius: radii.control,
+              borderLeft: `3px solid ${tokens.primary}`,
+              backgroundColor: tokens.surfaceContainerLow,
+              color: tokens.onSurface,
+            }}
+          >
             {quote}
           </Text>
         ))}
@@ -249,5 +259,84 @@ function ListenPanel({ summary, onComplete }: { readonly summary: readonly strin
       onRateChange={speech.setRate}
       onVoiceChange={speech.setVoiceUri}
     />
+  );
+}
+
+interface PillTab {
+  readonly value: string;
+  readonly label: string;
+  readonly panel: ReactNode;
+}
+
+// Segmented pill tabs. keepMounted={false} unmounts the Listen panel on tab
+// change, which stops speech.
+function PillTabs({ tabs }: { readonly tabs: readonly PillTab[] }) {
+  const [value, setValue] = useState(tabs[0]?.value ?? '');
+  return (
+    <Tabs value={value} onChange={(next) => next && setValue(next)} keepMounted={false} variant="unstyled">
+      <Tabs.List
+        grow
+        style={{
+          padding: 4,
+          gap: 4,
+          borderRadius: radii.pill,
+          backgroundColor: tokens.surfaceContainerLow,
+          border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+        }}
+      >
+        {tabs.map((tab) => {
+          const active = tab.value === value;
+          return (
+            <Tabs.Tab
+              key={tab.value}
+              value={tab.value}
+              style={{
+                ...textStyles.subhead,
+                fontWeight: 600,
+                minHeight: 40,
+                borderRadius: radii.pill,
+                color: active ? tokens.onPrimary : tokens.onSurfaceVariant,
+                backgroundColor: active ? tokens.primary : 'transparent',
+                transition: `background-color ${motion.base} ${motion.ease}, color ${motion.base} ${motion.ease}`,
+              }}
+            >
+              {tab.label}
+            </Tabs.Tab>
+          );
+        })}
+      </Tabs.List>
+      {tabs.map((tab) => (
+        <Tabs.Panel key={tab.value} value={tab.value} pt="lg">
+          {tab.panel}
+        </Tabs.Panel>
+      ))}
+    </Tabs>
+  );
+}
+
+function SourceLink({ href, label }: { readonly href: string; readonly label: string }) {
+  return (
+    <UnstyledButton
+      component="a"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="fd-pressable"
+      style={{
+        ...textStyles.subhead,
+        fontWeight: 600,
+        alignSelf: 'flex-start',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 44,
+        padding: '0 18px',
+        borderRadius: radii.pill,
+        border: `1px solid ${tokens.outlineVariant}`,
+        color: tokens.primary,
+      }}
+    >
+      {label} <IconExternalLink size={16} aria-hidden />
+    </UnstyledButton>
   );
 }

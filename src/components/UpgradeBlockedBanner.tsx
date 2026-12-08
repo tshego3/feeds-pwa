@@ -1,6 +1,6 @@
 import { Box, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
-import { SAFE_TOP, alpha, tokens } from '../theme';
+import { SAFE_TOP, alpha, radii, textStyles, tokens } from '../theme';
 
 // Shown while a database upgrade waits for an older feeds tab to close. It
 // hides itself once the upgrade completes, so it has no dismiss button.
@@ -23,13 +23,16 @@ export function UpgradeBlockedBanner() {
           display: 'flex',
           alignItems: 'center',
           gap: 12,
-          padding: '12px 16px',
+          minHeight: 44,
+          padding: '6px 18px',
           backgroundColor: alpha(tokens.primary, 95),
-          borderRadius: 12,
+          borderRadius: radii.pill,
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
         }}
       >
         <IconAlertTriangle size={18} color={tokens.onPrimary} aria-hidden />
-        <Text style={{ fontSize: 15, fontWeight: 500, color: tokens.onPrimary }}>
+        <Text style={{ ...textStyles.subhead, fontWeight: 600, color: tokens.onPrimary }}>
           Updating feeds. Close other feeds tabs to finish.
         </Text>
       </Box>

@@ -1,7 +1,7 @@
 import { ActionIcon, Box, SegmentedControl, Select, Text, VisuallyHidden } from '@mantine/core';
 import { IconPlayerPauseFilled, IconPlayerPlayFilled, IconPlayerStopFilled } from '@tabler/icons-react';
 import type { SpeechRate, SpeechStatus } from '../../types';
-import { tokens } from '../../theme';
+import { alpha, motion, radii, textStyles, tokens } from '../../theme';
 
 interface AudioSummaryPlayerProps {
   readonly segments: readonly string[];
@@ -22,7 +22,7 @@ export function AudioSummaryPlayer(props: AudioSummaryPlayerProps) {
   const { segments, status, currentIndex } = props;
   if (status === 'unsupported') {
     return (
-      <Text style={{ fontSize: 15, color: tokens.onSurfaceVariant }}>
+      <Text style={{ ...textStyles.callout, color: tokens.onSurfaceVariant }}>
         Audio is not available in this browser.
       </Text>
     );
@@ -30,8 +30,20 @@ export function AudioSummaryPlayer(props: AudioSummaryPlayerProps) {
 
   return (
     <Box style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <TransportControls status={status} onPlay={props.onPlay} onPause={props.onPause} onStop={props.onStop} />
-      <SpeedAndVoice {...props} />
+      <Box
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 20,
+          padding: 20,
+          borderRadius: radii.card,
+          backgroundColor: tokens.surfaceContainerLow,
+          border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+        }}
+      >
+        <TransportControls status={status} onPlay={props.onPlay} onPause={props.onPause} onStop={props.onStop} />
+        <SpeedAndVoice {...props} />
+      </Box>
       <VisuallyHidden aria-live="polite">
         {status === 'speaking' ? `Sentence ${currentIndex + 1} of ${segments.length}` : ''}
       </VisuallyHidden>
@@ -44,12 +56,13 @@ export function AudioSummaryPlayer(props: AudioSummaryPlayerProps) {
               key={i}
               aria-current={isCurrent ? 'true' : undefined}
               style={{
-                fontSize: 16,
-                lineHeight: 1.6,
-                padding: '8px 12px',
-                borderRadius: 8,
+                ...textStyles.body,
+                fontSize: 17,
+                padding: '10px 14px',
+                borderRadius: radii.control,
                 color: isCurrent ? tokens.primary : tokens.onSurfaceVariant,
-                backgroundColor: isCurrent ? tokens.elevated : 'transparent',
+                backgroundColor: isCurrent ? tokens.surfaceContainerHigh : 'transparent',
+                transition: `background-color ${motion.base} ${motion.ease}, color ${motion.base} ${motion.ease}`,
               }}
             >
               {segment}
@@ -74,13 +87,13 @@ function TransportControls({ status, onPlay, onPause, onStop }: TransportControl
   return (
     <Box style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
       <ActionIcon
-        size={56}
+        size={64}
         radius="xl"
         aria-label={speaking ? 'Pause audio summary' : playLabel}
         onClick={speaking ? onPause : onPlay}
         style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}
       >
-        {speaking ? <IconPlayerPauseFilled size={24} /> : <IconPlayerPlayFilled size={24} />}
+        {speaking ? <IconPlayerPauseFilled size={26} /> : <IconPlayerPlayFilled size={26} />}
       </ActionIcon>
       <ActionIcon
         size={44}
@@ -89,9 +102,9 @@ function TransportControls({ status, onPlay, onPause, onStop }: TransportControl
         aria-label="Stop audio summary"
         disabled={status === 'idle'}
         onClick={onStop}
-        style={{ color: tokens.primary, backgroundColor: 'transparent' }}
+        style={{ color: tokens.primary, backgroundColor: tokens.surfaceContainerHigh, opacity: status === 'idle' ? 0.4 : 1 }}
       >
-        <IconPlayerStopFilled size={20} />
+        <IconPlayerStopFilled size={18} />
       </ActionIcon>
     </Box>
   );
@@ -107,7 +120,7 @@ function SpeedAndVoice({ rate, rates, voices, voiceUri, onRateChange, onVoiceCha
   return (
     <Box style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <Box>
-        <Text id="speech-rate-label" style={{ fontSize: 13, color: tokens.textSecondary, marginBottom: 6 }}>
+        <Text id="speech-rate-label" style={{ ...textStyles.caption, letterSpacing: '0.06em', textTransform: 'uppercase', color: tokens.textSecondary, marginBottom: 8 }}>
           Speed
         </Text>
         <SegmentedControl
@@ -118,6 +131,8 @@ function SpeedAndVoice({ rate, rates, voices, voiceUri, onRateChange, onVoiceCha
             if (next !== undefined) onRateChange(next);
           }}
           data={rates.map((r) => ({ value: String(r), label: `${r}x` }))}
+          fullWidth
+          size="md"
         />
       </Box>
       {voiceOptions.length > 0 && (

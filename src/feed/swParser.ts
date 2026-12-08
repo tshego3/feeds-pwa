@@ -13,6 +13,7 @@
 
 import type { FeedItem } from '../types';
 import { generateId } from './articleId';
+import { markBlockBreaks, normalizeParagraphs } from './htmlText';
 
 const MAX_ITEMS_PER_FEED = 100;
 
@@ -33,7 +34,7 @@ export function parseFeedXmlSw(xml: string, feedId: number): FeedItem[] {
         feedId,
         title,
         link,
-        description: stripHtml(textOf(block, 'description', 'summary', 'content:encoded')),
+        description: htmlToText(textOf(block, 'description', 'summary', 'content:encoded')),
         pubDate: textOf(block, 'pubDate', 'published', 'updated', 'dc:date'),
         imageUrls: extractImageUrls(block),
         cachedAt: now,
@@ -91,8 +92,19 @@ function unwrapCdata(value: string): string {
 
 // Feed text is untrusted and is rendered by the app, so tags are stripped here
 // exactly as the DOM parser strips them in the foreground path.
+// Single line, for titles.
 function stripHtml(html: string): string {
   return decodeEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+// Keeps paragraph breaks, for descriptions. Feeds that entity-encode their
+// HTML (&lt;p&gt;) are decoded first so their tags count as tags. Plain text
+// with an escaped "<" that starts no tag ("a &lt; b") is left alone, so the
+// tag strip cannot eat the text between a "<" and a later ">".
+function htmlToText(html: string): string {
+  const entityEncoded = !/<[a-z!/]/i.test(html) && /&lt;[a-z!/]/i.test(html);
+  const source = entityEncoded ? decodeEntities(html) : html;
+  return normalizeParagraphs(decodeEntities(markBlockBreaks(source).replace(/<[^>]*>/g, ' ')));
 }
 
 function decodeEntities(text: string): string {

@@ -3,7 +3,7 @@ import { ActionIcon, Box, Button, Text } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
 import { IconCheck, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import type { LessonCard } from '../../types';
-import { tokens } from '../../theme';
+import { motion, radii, textStyles, tokens } from '../../theme';
 import { LessonCardView } from './LessonCardView';
 
 interface LessonCardCarouselProps {
@@ -69,7 +69,7 @@ export function LessonCardCarousel({ cards, title, isComplete, onComplete, cardL
           overflowX: 'auto',
           scrollSnapType: 'x mandatory',
           scrollbarWidth: 'none',
-          borderRadius: 16,
+          borderRadius: radii.card,
         }}
       >
         {cards.map((card, i) => (
@@ -108,30 +108,53 @@ interface CarouselControlsProps {
 
 function CarouselControls({ active, total, onPrevious, onNext }: CarouselControlsProps) {
   return (
-    <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+    <Box style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
       <ActionIcon
         variant="subtle"
         size={44}
         aria-label="Previous key idea"
         disabled={active === 0}
         onClick={onPrevious}
-        style={{ color: tokens.primary, backgroundColor: 'transparent' }}
+        style={{ color: tokens.primary, backgroundColor: tokens.surfaceContainerHigh, opacity: active === 0 ? 0.4 : 1 }}
       >
-        <IconChevronLeft size={22} />
+        <IconChevronLeft size={20} />
       </ActionIcon>
-      <Text aria-live="polite" style={{ fontSize: 13, fontWeight: 600, color: tokens.textSecondary }}>
-        {active + 1} of {total}
-      </Text>
+      <Box style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+        <ProgressSegments active={active} total={total} />
+        <Text aria-live="polite" style={{ ...textStyles.caption, color: tokens.textSecondary }}>
+          {active + 1} of {total}
+        </Text>
+      </Box>
       <ActionIcon
         variant="subtle"
         size={44}
         aria-label="Next key idea"
         disabled={active === total - 1}
         onClick={onNext}
-        style={{ color: tokens.primary, backgroundColor: 'transparent' }}
+        style={{ color: tokens.primary, backgroundColor: tokens.surfaceContainerHigh, opacity: active === total - 1 ? 0.4 : 1 }}
       >
-        <IconChevronRight size={22} />
+        <IconChevronRight size={20} />
       </ActionIcon>
+    </Box>
+  );
+}
+
+// Story-style progress: one short bar per card, filled up to the current one.
+function ProgressSegments({ active, total }: { readonly active: number; readonly total: number }) {
+  return (
+    <Box aria-hidden style={{ display: 'flex', gap: 4, width: '100%', maxWidth: 240 }}>
+      {Array.from({ length: total }, (_, i) => (
+        <Box
+          key={i}
+          style={{
+            flex: 1,
+            height: 3,
+            borderRadius: radii.pill,
+            backgroundColor: i <= active ? tokens.primary : tokens.surfaceContainerHigh,
+            transition: `background-color ${motion.base} ${motion.ease}`,
+          }}
+        />
+      ))}
     </Box>
   );
 }
@@ -139,18 +162,30 @@ function CarouselControls({ active, total, onPrevious, onNext }: CarouselControl
 function CompleteButton({ isComplete, onComplete }: { readonly isComplete: boolean; readonly onComplete: () => void }) {
   if (isComplete) {
     return (
-      <Box style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 16, color: tokens.primary }}>
+      <Box
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 8,
+          marginTop: 20,
+          minHeight: 48,
+          borderRadius: radii.pill,
+          color: tokens.primary,
+          backgroundColor: tokens.surfaceContainerLow,
+        }}
+      >
         <IconCheck size={18} aria-hidden />
-        <Text style={{ fontSize: 15, fontWeight: 600 }}>Completed</Text>
+        <Text style={{ ...textStyles.callout, fontWeight: 600 }}>Completed</Text>
       </Box>
     );
   }
   return (
     <Button
       fullWidth
-      mt="md"
+      mt="lg"
       radius="xl"
-      size="md"
+      size="lg"
       onClick={onComplete}
       style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}
     >

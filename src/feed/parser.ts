@@ -1,5 +1,6 @@
 import type { FeedItem } from '../types';
 import { generateId } from './articleId';
+import { markBlockBreaks, normalizeParagraphs } from './htmlText';
 
 export function parseRssXml(xml: string, feedId: number): FeedItem[] {
   const parser = new DOMParser();
@@ -35,10 +36,12 @@ export function parseRssXml(xml: string, feedId: number): FeedItem[] {
   return results;
 }
 
+// The DOM decodes every entity; markBlockBreaks keeps paragraph breaks that
+// textContent would otherwise drop.
 function stripHtml(html: string): string {
   const template = document.createElement('template');
-  template.innerHTML = html;
-  return template.content.textContent?.trim() ?? '';
+  template.innerHTML = markBlockBreaks(html);
+  return normalizeParagraphs(template.content.textContent ?? '');
 }
 
 function extractImageUrls(item: Element): string[] {

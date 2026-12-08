@@ -1,9 +1,12 @@
-import { Box, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Text } from '@mantine/core';
 import { IconBookmark, IconBookmarkFilled } from '@tabler/icons-react';
 import type { FeedItem } from '../types';
-import { alpha, tokens } from '../theme';
+import { alpha, radii, textStyles, tokens } from '../theme';
 import { useResolvedImage } from '../hooks/useResolvedImage';
 import { ArticleImage, sourceLabel } from './ArticleImage';
+import { relativeDate } from './dateLabels';
+import { pressableProps } from './pressable';
+import { CardTitle } from './CardTitle';
 
 interface ArticleCardProps {
   readonly article: FeedItem;
@@ -15,6 +18,13 @@ interface ArticleCardProps {
   readonly onToggleBookmark?: (article: FeedItem) => void;
 }
 
+const cardStyle = {
+  cursor: 'pointer',
+  overflow: 'hidden',
+  backgroundColor: tokens.surfaceContainerLow,
+  border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
+} as const;
+
 export function ArticleCard({
   article,
   onSelect,
@@ -24,93 +34,47 @@ export function ArticleCard({
   onToggleBookmark,
 }: ArticleCardProps) {
   const imageUrl = useResolvedImage(article, suppressHeroImage);
-  const formattedDate = formatDate(article.pubDate);
+  const label = sourceLabel(article.link, sourceTitle);
 
   return (
     <Box
+      component="article"
+      className="fd-card"
       onClick={() => onSelect(article)}
-      style={{
-        cursor: 'pointer',
-        padding: 16,
-        backgroundColor: tokens.surfaceContainerLow,
-        borderRadius: 16,
-        border: `1px solid ${tokens.outlineVariant}`,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-      }}
+      style={{ ...cardStyle, borderRadius: radii.card, display: 'flex', flexDirection: 'column' }}
     >
-      {/* Thumbnail (grayscale). Always present unless images are switched
-          off, so grid cards keep one shape when a feed ships no image. */}
+      {/* The image slot stays even without an image, so grid cards keep one
+          shape; it goes only when images are switched off. */}
       {!suppressHeroImage && (
-        <Box
-          style={{
-            height: 180,
-            borderRadius: 8,
-            overflow: 'hidden',
-            marginLeft: -16,
-            marginRight: -16,
-            marginTop: -16,
-          }}
-        >
-          <ArticleImage src={imageUrl} label={sourceLabel(article.link, sourceTitle)} grayscale />
+        <Box style={{ aspectRatio: '16 / 9', overflow: 'hidden', backgroundColor: tokens.surfaceContainerHigh }}>
+          <ArticleImage src={imageUrl} label={label} grayscale />
         </Box>
       )}
-
-      {/* Date */}
-      <Text
-        style={{
-          fontSize: 11,
-          fontWeight: 600,
-          letterSpacing: '0.05em',
-          color: tokens.onSurfaceVariant,
-          textTransform: 'uppercase',
-        }}
-      >
-        {formattedDate}
-      </Text>
-
-      {/* Title */}
-      <Text
-        lineClamp={3}
-        style={{
-          fontSize: 20,
-          fontWeight: 500,
-          letterSpacing: '-0.01em',
-          lineHeight: 1.3,
-          color: tokens.primary,
-        }}
-      >
-        {article.title}
-      </Text>
-
-      {/* Description */}
-      {article.description && (
-        <Text
-          lineClamp={2}
-          style={{
-            fontSize: 15,
-            lineHeight: 1.5,
-            color: tokens.onSurfaceVariant,
-          }}
-        >
-          {article.description}
-        </Text>
-      )}
-
-      {/* Action row */}
-      <Box style={{ display: 'flex', alignItems: 'center' }}>
-        <Box style={{ flex: 1 }} />
+      <Box style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
+        <MetaLine label={label} date={relativeDate(article.pubDate)} />
+        <CardTitle as="h3" lines={3} style={{ ...textStyles.headline, fontSize: 18, color: tokens.primary }}>
+          {article.title}
+        </CardTitle>
+        {article.description && (
+          <Text lineClamp={2} style={{ ...textStyles.footnote, fontSize: 14, color: tokens.onSurfaceVariant }}>
+            {article.description}
+          </Text>
+        )}
         {onToggleBookmark && (
-          <UnstyledButton
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleBookmark(article);
-            }}
-            style={{ padding: 6, color: isBookmarked ? tokens.primary : tokens.onSurfaceVariant }}
-          >
-            {isBookmarked ? <IconBookmarkFilled size={18} /> : <IconBookmark size={18} />}
-          </UnstyledButton>
+          <Box style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto' }}>
+            <ActionIcon
+              size={40}
+              variant="subtle"
+              aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleBookmark(article);
+              }}
+              style={{ color: isBookmarked ? tokens.primary : tokens.onSurfaceVariant }}
+            >
+              {isBookmarked ? <IconBookmarkFilled size={18} /> : <IconBookmark size={18} />}
+            </ActionIcon>
+          </Box>
         )}
       </Box>
     </Box>
@@ -132,85 +96,42 @@ export function CompactArticleRow({
   sourceTitle,
 }: CompactArticleRowProps) {
   const imageUrl = useResolvedImage(article, suppressHeroImage);
-  const formattedDate = formatDate(article.pubDate);
+  const label = sourceLabel(article.link, sourceTitle);
 
   return (
     <Box
-      onClick={() => onSelect(article)}
-      style={{
-        cursor: 'pointer',
-        padding: 16,
-        backgroundColor: tokens.surfaceContainerLow,
-        borderRadius: 12,
-        border: `1px solid ${alpha(tokens.outlineVariant, 30)}`,
-        display: 'flex',
-        gap: 16,
-        alignItems: 'flex-start',
-      }}
+      component="article"
+      className="fd-card"
+      aria-label={article.title}
+      {...pressableProps(() => onSelect(article))}
+      style={{ ...cardStyle, borderRadius: radii.card - 4, padding: 14, display: 'flex', gap: 16, alignItems: 'center' }}
     >
-      {/* Content */}
-      <Box style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: '0.05em',
-            color: tokens.onSurfaceVariant,
-            textTransform: 'uppercase',
-          }}
-        >
-          {formattedDate}
-        </Text>
-        <Text
-          lineClamp={2}
-          style={{
-            fontSize: 20,
-            fontWeight: 500,
-            letterSpacing: '-0.01em',
-            lineHeight: 1.3,
-            color: tokens.primary,
-          }}
-        >
+      <Box style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, paddingLeft: 4 }}>
+        <MetaLine label={label} date={relativeDate(article.pubDate)} />
+        <Text component="h3" lineClamp={2} style={{ ...textStyles.headline, fontSize: 16, margin: 0, color: tokens.primary }}>
           {article.title}
         </Text>
         {article.description && (
-          <Text
-            lineClamp={1}
-            style={{
-              fontSize: 15,
-              lineHeight: 1.5,
-              color: tokens.onSurfaceVariant,
-            }}
-          >
+          <Text lineClamp={1} style={{ ...textStyles.footnote, color: tokens.onSurfaceVariant }}>
             {article.description}
           </Text>
         )}
       </Box>
-
-      {/* Thumbnail (grayscale, reduced opacity) */}
       {!suppressHeroImage && (
-        <Box
-          style={{
-            width: 80,
-            height: 60,
-            borderRadius: 8,
-            overflow: 'hidden',
-            flexShrink: 0,
-          }}
-        >
-          <ArticleImage src={imageUrl} label={sourceLabel(article.link, sourceTitle)} compact grayscale opacity={0.7} />
+        <Box style={{ width: 96, height: 96, borderRadius: radii.control + 2, overflow: 'hidden', flexShrink: 0 }}>
+          <ArticleImage src={imageUrl} label={label} compact grayscale opacity={0.7} />
         </Box>
       )}
     </Box>
   );
 }
 
-function formatDate(dateStr: string): string {
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr.substring(0, 16);
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  } catch {
-    return dateStr.substring(0, 16);
-  }
+// "HBX · 3h ago"
+function MetaLine({ label, date }: { readonly label: string; readonly date: string }) {
+  return (
+    <Text lineClamp={1} style={{ ...textStyles.caption, color: tokens.onSurfaceVariant }}>
+      <Box component="span" style={{ color: tokens.primary }}>{label}</Box>
+      {date && ` · ${date}`}
+    </Text>
+  );
 }

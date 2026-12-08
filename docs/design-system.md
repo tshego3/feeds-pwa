@@ -87,16 +87,16 @@ typography:
     letterSpacing: 0.02em
   label-xs:
     fontFamily: Inter
-    fontSize: 11px
+    fontSize: 12px
     fontWeight: '600'
     lineHeight: '1'
     letterSpacing: 0.05em
 rounded:
-  sm: 0.25rem
-  DEFAULT: 0.5rem
+  sm: 0.375rem
+  DEFAULT: 0.75rem
   md: 0.75rem
-  lg: 1rem
-  xl: 1.5rem
+  lg: 1.25rem
+  xl: 1.75rem
   full: 9999px
 spacing:
   unit: 4px
@@ -132,6 +132,8 @@ This design system utilizes **Inter** exclusively to achieve a systematic, utili
 - **Body Text:** Leading is increased to 1.6 to facilitate long-form reading, mirroring the experience of a premium reading app.
 - **Labels:** Small caps or increased tracking are used for metadata (e.g., timestamps, source names) to differentiate them from the narrative flow without needing to change font families.
 
+In code the scale is `textStyles` in `src/theme/index.ts`, adapted from the Apple HIG text styles: `display` (28-36px fluid, screen titles), `title` (22px), `headline` (17px, card titles), `body` (16px), `callout` (15px), `subhead` (14px), `footnote` (13px) and `caption` (12px, metadata). **12px is the floor**: nothing renders smaller. Article dates are relative ("3h ago", then "Dec 8") via `relativeDate`.
+
 ## Layout & Spacing
 
 The layout philosophy follows a **Fluid Grid** with generous internal safe areas. 
@@ -157,9 +159,12 @@ This hierarchy ensures that the user's mental model of "what sits on top of what
 
 The design system uses a consistent **Rounded (2)** logic to soften the technical nature of an RSS reader. 
 
-- **Standard Containers:** 0.5rem (8px) for buttons and small inputs.
-- **Cards and Panes:** 1rem (16px) for main feed cards and the central article container.
-- **Outer Wrappers:** 1.5rem (24px) for the outermost application window (when used in a desktop wrapper) or large modal overlays.
+In code these are `radii` in `src/theme/index.ts`:
+
+- **Controls:** 12px for inputs, list rows and icon tiles.
+- **Cards and Panels:** 20px for feed cards, settings groups and the article hero.
+- **Sheets:** 28px for modals, drawers and bottom sheets.
+- **Pills:** fully rounded for buttons, chips, tabs and status badges (Mantine `Button`, `ActionIcon`, `Chip` and `SegmentedControl` default to this).
 
 The soft corners balance the stark monochromatic palette, making the app feel approachable and "human."
 
@@ -175,7 +180,10 @@ Used for tags (e.g., "Technology," "Unread"). They should be low-profile: a Slat
 Inputs are Graphite (#1C1C1C) with a subtle 1px border. On focus, the border changes to Slate Gray, and the background remains dark. No glows or shadows.
 
 ### Article Cards
-Cards in the feed list do not have borders; they are separated by soft, 1px lines of Slate Gray or by generous whitespace. The title uses Headline-MD, while metadata uses Label-SM.
+Feed photos in the article lists (hero, grid, compact rows, search results) render in **grayscale**, keeping the interface monochrome. Cards sit on Graphite with a soft 1px border at 60% Slate Gray and 20px corners; the image fills the top at 16:9. Metadata reads "Source · 3h ago". Text over a photo is white on a dark `scrim` gradient (`scrim`/`onScrim` tokens) in both colour schemes.
+
+### Motion and Interaction
+Clickable cards use `className="fd-card"` (press scale 0.985, image zoom and stronger border on hover); custom buttons and rows use `fd-pressable` (press scale 0.98, hover tint). Easing is Material 3 "emphasized" (`motion` in the theme). Whole-card click targets use `pressableProps` so they are focusable and work with Enter and Space. `prefers-reduced-motion` turns all of it off.
 
 ### Overlays (Glass)
 Modals use the semi-transparent graphite with blur. They must have a "close" affordance that is clearly visible but minimal, such as a simple 'X' or "Esc" hint.

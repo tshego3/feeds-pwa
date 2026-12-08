@@ -1,8 +1,9 @@
 import { Box, Text, UnstyledButton, Collapse } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
+import { IconChevronRight } from '@tabler/icons-react';
 import type { FeedMenuItem, RssFeedModel } from '../types';
-import { alpha, tokens } from '../theme';
+import { motion, radii, textStyles, tokens } from '../theme';
+import { monogram } from './imageLabels';
 
 interface FeedSidebarProps {
   readonly menuItems: readonly FeedMenuItem[];
@@ -16,11 +17,9 @@ export function FeedSidebar({ menuItems, selectedFeedId, onSelectFeed }: FeedSid
       {/* FEEDS section label */}
       <Text
         style={{
-          fontSize: 13,
-          fontWeight: 500,
-          letterSpacing: '0.02em',
-          color: tokens.onSurfaceVariant,
-          opacity: 0.5,
+          ...textStyles.caption,
+          letterSpacing: '0.06em',
+          color: tokens.outline,
           padding: '12px 24px 8px',
           textTransform: 'uppercase',
         }}
@@ -61,31 +60,42 @@ interface FeedRowProps {
 function FeedRow({ feed, isSelected, onSelect, indented }: FeedRowProps) {
   return (
     <UnstyledButton
+      className={isSelected ? undefined : 'fd-pressable'}
       onClick={() => onSelect(feed)}
+      aria-current={isSelected ? 'true' : undefined}
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: 12,
-        width: '100%',
-        padding: '8px 24px',
-        paddingLeft: indented ? 36 : 24,
-        backgroundColor: isSelected ? alpha(tokens.secondaryContainer, 30) : 'transparent',
+        gap: 10,
+        width: indented ? 'calc(100% - 36px)' : 'calc(100% - 24px)',
+        minHeight: 40,
+        margin: indented ? '1px 12px 1px 24px' : '1px 12px',
+        padding: '6px 10px',
+        borderRadius: radii.control,
+        backgroundColor: isSelected ? tokens.surfaceContainerHigh : 'transparent',
         color: isSelected ? tokens.primary : tokens.onSurfaceVariant,
-        fontSize: 13,
-        fontWeight: 500,
-        letterSpacing: '0.02em',
       }}
     >
+      {/* Monogram avatar, like a source icon in a news app. */}
       <Box
+        aria-hidden
         style={{
-          width: 6,
-          height: 6,
-          borderRadius: '50%',
-          backgroundColor: isSelected ? tokens.primary : tokens.surfaceContainerHigh,
+          width: 28,
+          height: 28,
           flexShrink: 0,
+          borderRadius: 8,
+          display: 'grid',
+          placeItems: 'center',
+          fontSize: 12,
+          fontWeight: 700,
+          letterSpacing: '-0.02em',
+          color: isSelected ? tokens.onPrimary : tokens.primary,
+          backgroundColor: isSelected ? tokens.primary : tokens.surfaceContainerHigh,
         }}
-      />
-      <Text size="sm" lineClamp={1} style={{ color: 'inherit' }}>
+      >
+        {monogram(feed.title)}
+      </Box>
+      <Text lineClamp={1} style={{ ...textStyles.subhead, fontWeight: isSelected ? 600 : 500, color: 'inherit' }}>
         {feed.title}
       </Text>
     </UnstyledButton>
@@ -106,29 +116,40 @@ function FeedGroup({ title, feeds, selectedFeedId, onSelectFeed }: FeedGroupProp
   return (
     <Box>
       <UnstyledButton
+        className="fd-pressable"
         onClick={toggle}
+        aria-expanded={opened}
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
-          width: '100%',
-          padding: '8px 24px',
+          gap: 10,
+          width: 'calc(100% - 24px)',
+          minHeight: 40,
+          margin: '1px 12px',
+          padding: '6px 10px',
+          borderRadius: radii.control,
           color: tokens.onSurfaceVariant,
-          fontSize: 13,
-          fontWeight: 500,
-          letterSpacing: '0.02em',
         }}
       >
-        {opened ? <IconChevronDown size={10} stroke={2.5} /> : <IconChevronRight size={10} stroke={2.5} />}
-        <Text size="sm" style={{ color: 'inherit', flex: 1 }}>
+        <Box style={{ width: 28, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+          <IconChevronRight
+            size={14}
+            stroke={2.25}
+            style={{ transform: opened ? 'rotate(90deg)' : undefined, transition: `transform ${motion.base} ${motion.ease}` }}
+          />
+        </Box>
+        <Text style={{ ...textStyles.subhead, color: 'inherit', flex: 1 }}>
           {title}
         </Text>
         <Text
           style={{
-            fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: '0.05em',
-            color: tokens.outline,
+            ...textStyles.caption,
+            minWidth: 24,
+            padding: '2px 8px',
+            borderRadius: radii.pill,
+            textAlign: 'center',
+            color: tokens.onSurfaceVariant,
+            backgroundColor: tokens.surfaceContainerHigh,
           }}
         >
           {feeds.length}

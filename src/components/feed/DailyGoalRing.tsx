@@ -21,7 +21,7 @@ export function DailyGoalRing({ value, goal, size = 40, showLabel = true }: Dail
       aria-label={`Daily goal: ${Math.min(value, goal)} of ${goal} ideas`}
       label={
         showLabel && (
-          <Text ta="center" style={{ fontSize: Math.max(10, Math.round(size / 4)), fontWeight: 600, color: tokens.primary }}>
+          <Text ta="center" style={{ fontSize: Math.max(12, Math.round(size / 4)), fontWeight: 700, letterSpacing: '-0.02em', color: tokens.primary }}>
             {Math.min(value, goal)}/{goal}
           </Text>
         )

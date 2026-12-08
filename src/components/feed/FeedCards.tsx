@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { Box, Button, Text, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconX } from '@tabler/icons-react';
 import type { BookRef, FeedItem, LessonCard, QuizQuestion, SavedIdea, StreakSummary, TopicSummary } from '../../types';
-import { tokens } from '../../theme';
+import { alpha, radii, textStyles, tokens } from '../../theme';
 import { splitSentences } from '../../learning/text';
 import { mirrorTextUrls } from '../../learning/sources';
 import { SourceAttribution } from './SourceAttribution';
 import { DailyGoalRing } from './DailyGoalRing';
 import { ArticleImage } from '../ArticleImage';
 import { useResolvedImage } from '../../hooks/useResolvedImage';
+import { relativeDate } from '../dateLabels';
 
 // Card bodies for the For You feed. Each renders from props only and sits
 // inside FeedCardFrame. All text renders as React text nodes.
@@ -25,8 +26,8 @@ export function ArticleInsightCard({ article, feedTitle, titleId }: TitledProps 
   const imageUrl = useResolvedImage(article);
   return (
     <CardBody media={<ArticleImage src={imageUrl} label={feedTitle} />}>
+      <Muted>{[feedTitle, relativeDate(article.pubDate)].filter(Boolean).join(' · ')}</Muted>
       <CardTitle id={titleId}>{article.title}</CardTitle>
-      <Muted>{feedTitle}</Muted>
       {teaser !== '' && <Body>{teaser}</Body>}
     </CardBody>
   );
@@ -37,7 +38,7 @@ export function BookIdeaCard({ book, idea, total, coverUrl, titleId }: TitledPro
     <>
       <CardBody>
         <Box style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-          <Box style={{ width: 56, height: 84, borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
+          <Box style={{ width: 64, height: 96, borderRadius: radii.control - 2, overflow: 'hidden', flexShrink: 0, border: `1px solid ${alpha(tokens.outlineVariant, 60)}` }}>
             <ArticleImage src={coverUrl} label={book.title} compact />
           </Box>
           <Box style={{ minWidth: 0 }}>
@@ -45,7 +46,7 @@ export function BookIdeaCard({ book, idea, total, coverUrl, titleId }: TitledPro
             <Muted>{book.author} · Idea {idea.index + 1} of {total}</Muted>
           </Box>
         </Box>
-        <Text style={{ fontSize: 20, lineHeight: 1.6, color: tokens.primary }}>{idea.text}</Text>
+        <Text style={{ fontSize: 21, fontWeight: 500, letterSpacing: '-0.01em', lineHeight: 1.55, color: tokens.primary }}>{idea.text}</Text>
       </CardBody>
       <SourceAttribution label="Public domain text" href={bookTextHref(book)} />
     </>
@@ -56,7 +57,8 @@ export function QuoteCard({ text, book, titleId }: TitledProps & { readonly text
   return (
     <>
       <CardBody center>
-        <Text id={titleId} component="blockquote" style={{ margin: 0, fontSize: 24, lineHeight: 1.5, fontWeight: 500, letterSpacing: '-0.01em', color: tokens.primary }}>
+        <Text aria-hidden style={{ fontSize: 64, lineHeight: 0.6, fontWeight: 700, color: tokens.outline }}>“</Text>
+        <Text id={titleId} component="blockquote" style={{ margin: 0, fontSize: 'clamp(22px, 2.4vw, 26px)', lineHeight: 1.45, fontWeight: 600, letterSpacing: '-0.02em', color: tokens.primary }}>
           {`“${text}”`}
         </Text>
         <Muted>{book.author}, {book.title}</Muted>
@@ -96,7 +98,7 @@ export function QuizCard({ quiz, titleId, onAnswered }: TitledProps & { readonly
             <QuizOption key={option} option={option} choice={choice} correct={quiz.correct} onPick={answer} />
           ))}
         </Box>
-        <Text aria-live="polite" style={{ fontSize: 14, color: tokens.textSecondary, minHeight: 20 }}>
+        <Text aria-live="polite" style={{ ...textStyles.subhead, color: tokens.textSecondary, minHeight: 20 }}>
           {choice === null ? '' : choice === quiz.correct ? 'Correct.' : `Not quite. The answer is ${quiz.correct}.`}
         </Text>
       </CardBody>
@@ -111,16 +113,17 @@ function QuizOption({ option, choice, correct, onPick }: { readonly option: stri
   const isWrongPick = revealed && option === choice && option !== correct;
   return (
     <UnstyledButton
+      className={revealed ? undefined : 'fd-pressable'}
       onClick={() => onPick(option)}
       disabled={revealed}
       style={{
-        display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '10px 14px', borderRadius: 12,
-        border: `1px solid ${isRight ? tokens.accent : tokens.outlineVariant}`,
-        backgroundColor: isRight ? tokens.secondaryContainer : tokens.surfaceContainerHigh,
-        color: isWrongPick ? tokens.error : tokens.onSurface,
+        display: 'flex', alignItems: 'center', gap: 8, minHeight: 48, padding: '12px 16px', borderRadius: radii.control + 2,
+        border: `1px solid ${isRight ? tokens.primary : isWrongPick ? tokens.error : alpha(tokens.outlineVariant, 60)}`,
+        backgroundColor: isRight ? tokens.primary : tokens.surfaceContainerHigh,
+        color: isRight ? tokens.onPrimary : isWrongPick ? tokens.error : tokens.onSurface,
       }}
     >
-      <Text style={{ flex: 1, fontSize: 15, color: 'inherit' }}>{option}</Text>
+      <Text style={{ ...textStyles.callout, fontWeight: 500, flex: 1, color: 'inherit' }}>{option}</Text>
       {isRight && <IconCheck size={18} aria-label="Correct answer" />}
       {isWrongPick && <IconX size={18} aria-label="Your answer" />}
     </UnstyledButton>
@@ -136,14 +139,14 @@ export function ReviewCard({ idea, titleId, onAnswer }: TitledProps & { readonly
   return (
     <CardBody center>
       <CardTitle id={titleId} size={18}>Remember this?</CardTitle>
-      <Text style={{ fontSize: 20, lineHeight: 1.6, color: tokens.primary }}>{idea.text}</Text>
+      <Text style={{ fontSize: 21, fontWeight: 500, letterSpacing: '-0.01em', lineHeight: 1.55, color: tokens.primary }}>{idea.text}</Text>
       <Muted>{idea.sourceTitle}</Muted>
       {answered ? (
         <Muted>Got it. We will bring it back later.</Muted>
       ) : (
-        <Box style={{ display: 'flex', gap: 8 }}>
-          <Button radius="xl" onClick={() => answer(true)} style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}>I remember</Button>
-          <Button radius="xl" variant="default" onClick={() => answer(false)}>Show again</Button>
+        <Box style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <PrimaryButton onClick={() => answer(true)}>I remember</PrimaryButton>
+          <SecondaryButton onClick={() => answer(false)}>Show again</SecondaryButton>
         </Box>
       )}
     </CardBody>
@@ -157,9 +160,9 @@ export function GoalCard({ ideasViewed, goal, streak, titleId, onKeepGoing, onDo
       <DailyGoalRing value={ideasViewed} goal={goal} size={120} />
       <CardTitle id={titleId}>Daily goal reached</CardTitle>
       <Body>{`${ideasViewed} ideas today. Your streak is ${streak.current} ${days}.`}</Body>
-      <Box style={{ display: 'flex', gap: 8 }}>
-        <Button radius="xl" onClick={onDone} style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}>Done for today</Button>
-        <Button radius="xl" variant="default" onClick={onKeepGoing}>Keep scrolling</Button>
+      <Box style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <PrimaryButton onClick={onDone}>Done for today</PrimaryButton>
+        <SecondaryButton onClick={onKeepGoing}>Keep scrolling</SecondaryButton>
       </Box>
     </CardBody>
   );
@@ -171,7 +174,7 @@ export function EndCard({ titleId, onCheckNew }: TitledProps & { readonly onChec
       <CardTitle id={titleId}>You are all caught up</CardTitle>
       <Body>You have seen everything new from your feeds and interests. New articles, topics, and book ideas arrive as your feeds update.</Body>
       <Box>
-        <Button radius="xl" onClick={onCheckNew} style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}>Check for new</Button>
+        <PrimaryButton onClick={onCheckNew}>Check for new</PrimaryButton>
       </Box>
     </CardBody>
   );
@@ -187,29 +190,50 @@ function CardBody({ media, center = false, children }: { readonly media?: ReactN
   return (
     <>
       {media && (
-        <Box style={{ height: '38%', minHeight: 140, margin: '12px 20px 0', borderRadius: 16, overflow: 'hidden', flexShrink: 0 }}>
+        <Box style={{ height: '42%', minHeight: 160, margin: '14px 14px 0', borderRadius: radii.card, overflow: 'hidden', flexShrink: 0, backgroundColor: tokens.surfaceContainerHigh }}>
           {media}
         </Box>
       )}
-      <Box style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', justifyContent: center ? 'center' : 'flex-start', gap: 12, padding: '16px 20px' }}>
+      <Box style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', justifyContent: center ? 'center' : 'flex-start', gap: 12, padding: '18px 22px' }}>
         {children}
       </Box>
     </>
   );
 }
 
-function CardTitle({ id, size = 22, children }: { readonly id: string; readonly size?: number; readonly children: ReactNode }) {
+function CardTitle({ id, size = 24, children }: { readonly id: string; readonly size?: number; readonly children: ReactNode }) {
   return (
-    <Text id={id} component="h2" style={{ margin: 0, fontSize: size, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.3, color: tokens.primary }}>
+    <Text id={id} component="h2" style={{ ...textStyles.title, margin: 0, fontSize: size, lineHeight: 1.22, color: tokens.primary }}>
       {children}
     </Text>
   );
 }
 
 function Muted({ children }: { readonly children: ReactNode }) {
-  return <Text style={{ fontSize: 13, color: tokens.textSecondary }}>{children}</Text>;
+  return <Text style={{ ...textStyles.footnote, fontWeight: 500, color: tokens.textSecondary }}>{children}</Text>;
 }
 
 function Body({ children }: { readonly children: ReactNode }) {
-  return <Text style={{ fontSize: 16, lineHeight: 1.6, color: tokens.onSurface }}>{children}</Text>;
+  return <Text style={{ ...textStyles.body, lineHeight: 1.6, color: tokens.onSurface }}>{children}</Text>;
+}
+
+function PrimaryButton({ onClick, children }: { readonly onClick: () => void; readonly children: ReactNode }) {
+  return (
+    <Button size="md" onClick={onClick} style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}>
+      {children}
+    </Button>
+  );
+}
+
+function SecondaryButton({ onClick, children }: { readonly onClick: () => void; readonly children: ReactNode }) {
+  return (
+    <Button
+      size="md"
+      variant="default"
+      onClick={onClick}
+      style={{ backgroundColor: tokens.surfaceContainerHigh, color: tokens.primary, border: `1px solid ${alpha(tokens.outlineVariant, 60)}` }}
+    >
+      {children}
+    </Button>
+  );
 }

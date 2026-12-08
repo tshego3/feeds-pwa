@@ -3,7 +3,7 @@ import { Box, Skeleton, Text } from '@mantine/core';
 import { useMediaQuery, useReducedMotion } from '@mantine/hooks';
 import { IconFlame } from '@tabler/icons-react';
 import type { FeedCard, FeedItem, InterestId, LessonRequest } from '../types';
-import { SAFE_TOP, tokens } from '../theme';
+import { SAFE_TOP, alpha, radii, textStyles, tokens } from '../theme';
 import {
   answerReview,
   bookLink,
@@ -199,21 +199,24 @@ function Feed({ interests, onOpenArticle, onOpenLesson }: ForYouProps & { readon
 
 function FeedHeader({ progress }: { readonly progress: TodayProgress | null }) {
   return (
-    <Box style={{ height: HEADER_HEIGHT, display: 'flex', alignItems: 'center', gap: 12, padding: '0 16px', borderBottom: `1px solid ${tokens.outlineVariant}`, backgroundColor: tokens.surface }}>
-      <Text component="h1" style={{ flex: 1, margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.04em', color: tokens.primary }}>
+    <Box style={{ height: HEADER_HEIGHT, display: 'flex', alignItems: 'center', gap: 8, padding: '0 clamp(16px, 3vw, 24px)', borderBottom: `1px solid ${alpha(tokens.outlineVariant, 60)}`, backgroundColor: tokens.surface }}>
+      <Text component="h1" style={{ ...textStyles.title, flex: 1, margin: 0, fontSize: 24, letterSpacing: '-0.03em', color: tokens.primary }}>
         For You
       </Text>
       {progress && (
         <>
-          <Box style={{ display: 'flex', alignItems: 'center', gap: 4, color: progress.streak.activeToday ? tokens.accent : tokens.textSecondary }} aria-label={`Streak: ${progress.streak.current} days`}>
+          <Box
+            style={{ display: 'flex', alignItems: 'center', gap: 4, height: 34, padding: '0 12px 0 10px', borderRadius: radii.pill, backgroundColor: progress.streak.activeToday ? tokens.primary : tokens.surfaceContainerHigh, color: progress.streak.activeToday ? tokens.onPrimary : tokens.textSecondary }}
+            aria-label={`Streak: ${progress.streak.current} days`}
+          >
             <IconFlame size={18} aria-hidden />
-            <Text style={{ fontSize: 14, fontWeight: 600, color: 'inherit' }}>{progress.streak.current}</Text>
+            <Text style={{ ...textStyles.subhead, fontWeight: 700, color: 'inherit' }}>{progress.streak.current}</Text>
           </Box>
           <Box
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px 4px 4px', borderRadius: 999, backgroundColor: tokens.surfaceContainerHigh }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, height: 34, padding: '0 12px 0 4px', borderRadius: radii.pill, backgroundColor: tokens.surfaceContainerHigh }}
           >
             <DailyGoalRing value={progress.ideasViewed} goal={progress.goal} size={26} showLabel={false} />
-            <Text aria-hidden style={{ fontSize: 13, fontWeight: 600, color: tokens.primary }}>
+            <Text aria-hidden style={{ ...textStyles.footnote, fontWeight: 700, color: tokens.primary }}>
               {Math.min(progress.ideasViewed, progress.goal)}/{progress.goal}
             </Text>
           </Box>
@@ -226,7 +229,7 @@ function FeedHeader({ progress }: { readonly progress: TodayProgress | null }) {
 function FeedSkeleton({ height }: { readonly height: string }) {
   return (
     <Box style={{ height, padding: 12, display: 'flex', justifyContent: 'center' }}>
-      <Skeleton radius={24} style={{ width: '100%', maxWidth: 480, height: '100%' }} />
+      <Skeleton radius={radii.sheet} style={{ width: '100%', maxWidth: 480, height: '100%' }} />
     </Box>
   );
 }

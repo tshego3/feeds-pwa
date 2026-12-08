@@ -1,5 +1,5 @@
 import { Anchor, Text } from '@mantine/core';
-import { tokens } from '../../theme';
+import { textStyles, tokens } from '../../theme';
 
 interface SourceAttributionProps {
   readonly label: string;
@@ -11,7 +11,7 @@ interface SourceAttributionProps {
 // shown for public-domain books too.
 export function SourceAttribution({ label, href, license }: SourceAttributionProps) {
   return (
-    <Text style={{ fontSize: 11, color: tokens.textSecondary, padding: '0 20px 16px' }}>
+    <Text style={{ ...textStyles.caption, fontWeight: 500, color: tokens.textSecondary, padding: '0 20px 16px' }}>
       <Anchor
         href={href}
         target="_blank"

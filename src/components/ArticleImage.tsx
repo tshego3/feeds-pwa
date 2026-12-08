@@ -94,7 +94,7 @@ export function ImageFallback({ label, compact = false, style, backdrop = false 
           lineClamp={1}
           style={{
             maxWidth: '80%',
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 600,
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
