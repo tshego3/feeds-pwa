@@ -6,6 +6,10 @@ const SHOW_IMAGES_KEY = 'feeds-show-images';
 const LAST_FEED_KEY = 'feeds-last-feed-id';
 const SPEECH_RATE_KEY = 'feeds-speech-rate';
 const SPEECH_VOICE_KEY = 'feeds-speech-voice';
+const SEED_MAX_ID_KEY = 'feeds-seed-max-id';
+const RETIRED_REVISION_KEY = 'feeds-retired-revision';
+// Installs seeded before SEED_MAX_ID_KEY existed got default feeds 1-45.
+const LEGACY_SEED_MAX_ID = 45;
 
 export const SPEECH_RATES: readonly SpeechRate[] = [0.75, 1, 1.25, 1.5];
 
@@ -147,4 +151,24 @@ export function getTopFeedUrls(): string[] {
 
 export function setTopFeedUrls(urls: readonly string[]): void {
   localStorage.setItem(TOP_FEEDS_KEY, JSON.stringify([...new Set(urls)]));
+}
+
+// Highest default-feed id this install has seen (see src/feed/defaultFeeds.ts).
+export function getSeedMaxId(): number {
+  const stored = Number(localStorage.getItem(SEED_MAX_ID_KEY));
+  return Number.isInteger(stored) && stored > 0 ? stored : LEGACY_SEED_MAX_ID;
+}
+
+export function setSeedMaxId(id: number): void {
+  localStorage.setItem(SEED_MAX_ID_KEY, String(id));
+}
+
+// Last retired-feeds cleanup this install ran (see src/feed/defaultFeeds.ts).
+export function getRetiredRevision(): number {
+  const stored = Number(localStorage.getItem(RETIRED_REVISION_KEY));
+  return Number.isInteger(stored) ? stored : 0;
+}
+
+export function setRetiredRevision(revision: number): void {
+  localStorage.setItem(RETIRED_REVISION_KEY, String(revision));
 }

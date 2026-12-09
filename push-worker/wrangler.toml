@@ -12,6 +12,9 @@ TELEGRAM_BOT_USERNAME = "feeds_eoifilms_bot"
 # Outbound fetch() calls per cron run (feed fetches, pushes, Telegram
 # messages). Defaults to 50, the free-plan limit. Raise it on a paid plan.
 # SUBREQUEST_LIMIT = "1000"
+# Feeds checked per cron run, rotating through the whole list (default 20).
+# With 45 feeds every feed is checked every 45 minutes on the 15-minute cron.
+# FEEDS_PER_RUN = "20"
 
 [triggers]
 crons = ["*/15 * * * *"]

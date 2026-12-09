@@ -433,7 +433,7 @@ npm run build            # refreshes the book list if it is over a week old, the
 npx gh-pages -d dist     # publish dist/ to the gh-pages branch
 ```
 
-In GitHub repo Settings > Pages, set source to the `gh-pages` branch. Run `npm run build` first so `gh-pages` publishes the current build. If the build refreshed `public/learning/books.json`, commit it with your changes.
+In GitHub repo Settings > Pages, set source to the `gh-pages` branch. The custom domain survives deploys because `public/CNAME` is copied into `dist/` by every build; `gh-pages` replaces the whole branch, so a domain set only in Settings is lost on the next deploy. Run `npm run build` first so `gh-pages` publishes the current build. If the build refreshed `public/learning/books.json`, commit it with your changes.
 
 After deploying:
 

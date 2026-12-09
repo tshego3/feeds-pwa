@@ -4,7 +4,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconSearch, IconMenu2 } from '@tabler/icons-react';
 import type { RssFeedModel, FeedMenuItem, FeedItem, LessonRequest, AppScreen } from './types';
 import { SAFE_TOP, alpha, motion, radii, textStyles, tokens } from './theme';
-import { getAllSubscriptions, isDbEmpty, seedSubscriptions, cacheArticles, getArticlesByFeed, pruneExpiredArticles, pruneSeen } from './db';
+import { getAllSubscriptions, cacheArticles, getArticlesByFeed, pruneExpiredArticles, pruneSeen } from './db';
 import { pruneCatalogCache } from './learning/cache';
 import { fetchFeedXml, parseRssXml } from './feed';
 import { FeedSidebar } from './components/FeedSidebar';
@@ -28,6 +28,7 @@ import {
 } from './notifications';
 import { subscribeToPush } from './notifications/push';
 import { syncTelegram } from './notifications/telegram';
+import { syncDefaultFeeds } from './feed/defaultFeeds';
 import {
   getAutoRefreshPreference,
   setAutoRefreshPreference,
@@ -142,16 +143,9 @@ export function App() {
     void pruneCatalogCache().catch(() => undefined);
     void pruneSeen(Date.now() - SEEN_RETENTION_MS).catch(() => undefined);
 
-    const empty = await isDbEmpty();
-    if (empty) {
-      try {
-        const res = await fetch(`${import.meta.env.BASE_URL}feeds.json`);
-        const seedData = await res.json() as RssFeedModel[];
-        await seedSubscriptions(seedData);
-      } catch {
-        // seed file unavailable
-      }
-    }
+    await syncDefaultFeeds().catch(() => {
+      // Best effort: the app works with whatever subscriptions exist.
+    });
 
     const subs = await getAllSubscriptions();
     const items = buildMenuItems(subs);

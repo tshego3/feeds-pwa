@@ -46,6 +46,11 @@ const MAX_MESSAGES_PER_CHAT = 10;
 // Outbound fetch() calls allowed per cron run: 50 on the free plan. Set the
 // SUBREQUEST_LIMIT var to raise it on a paid plan. KV calls are not counted.
 const DEFAULT_SUBREQUEST_LIMIT = 50;
+// Feeds fetched per cron run, rotating through the full list, so a run never
+// spends its whole budget on fetches and always has room to send. Set the
+// FEEDS_PER_RUN var to change it (a paid plan can fetch every feed each run).
+const DEFAULT_FEEDS_PER_RUN = 20;
+const CRON_INTERVAL_MS = 15 * 60 * 1000;
 const MAX_SUMMARY_CHARS = 600;
 
 // The production origin plus local dev servers (vite on any port).
@@ -104,8 +109,8 @@ export default {
     return new Response('Not found', { status: 404, headers: cors });
   },
 
-  async scheduled(_event, env, ctx) {
-    ctx.waitUntil(checkFeedsAndPush(env));
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(checkFeedsAndPush(env, event.scheduledTime));
   },
 };
 
@@ -260,37 +265,92 @@ async function callTelegram(method, payload, env, budget) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (budget) budget.telegram.push(res.status);
     return res.status;
-  } catch {
+  } catch (err) {
+    if (budget) noteFailure(budget, err);
     return 0;
   }
 }
 
 // --- Cron: detect new articles and push ---
 
-async function checkFeedsAndPush(env) {
+async function checkFeedsAndPush(env, scheduledTime) {
   const names = await listAllKeys(env);
   if (names.length === 0) return;
-  const budget = { left: Number(env.SUBREQUEST_LIMIT) || DEFAULT_SUBREQUEST_LIMIT };
+  const budget = newRunBudget(env);
 
   const chatIds = await readChatLinks(env, names);
   const records = (await readSubscribers(env, names, chatIds)).filter(Boolean);
 
-  // Fetch each unique feed once per run, within the subrequest budget.
-  const uniqueFeeds = [...new Set(records.flatMap((r) => r.record.feeds))].slice(0, budget.left);
-  budget.left -= uniqueFeeds.length;
+  const allFeeds = [...new Set(records.flatMap((r) => r.record.feeds))].sort();
+  const perRun = Number(env.FEEDS_PER_RUN) || DEFAULT_FEEDS_PER_RUN;
+  const feeds = feedsForRun(allFeeds, perRun, scheduledTime).slice(0, budget.left);
   const feedsByUrl = new Map();
   await Promise.all(
-    uniqueFeeds.map(async (url) => {
-      const feed = await fetchFeed(url);
+    feeds.map(async (url) => {
+      const feed = spend(budget) ? await fetchFeed(url, budget) : null;
       if (feed && feed.items.length > 0) feedsByUrl.set(url, feed);
     }),
   );
 
-  // Random order, so when the budget runs out the same subscribers do not
-  // always come last.
-  for (const sub of shuffle(records)) {
+  // Telegram first: its messages carry the articles, while a Web Push only
+  // wakes the app. Then random order, so when the budget runs out the same
+  // subscribers do not always come last.
+  const ordered = [...records.filter((r) => r.chatId !== null), ...shuffle(records.filter((r) => r.chatId === null))];
+  for (const sub of ordered) {
     await notifySubscriber(sub, feedsByUrl, env, budget);
+  }
+
+  // One line per run in `wrangler tail` and Workers logs.
+  console.log(JSON.stringify({
+    feeds: `${feedsByUrl.size}/${feeds.length} ok (of ${allFeeds.length})`,
+    subscribers: records.length,
+    telegram: budget.telegram,
+    pushes: budget.pushes,
+    failures: budget.failures.slice(0, 8),
+    hitLimit: budget.hitLimit,
+    budgetLeft: budget.left,
+  }));
+}
+
+function newRunBudget(env) {
+  return {
+    left: Number(env.SUBREQUEST_LIMIT) || DEFAULT_SUBREQUEST_LIMIT,
+    hitLimit: false,
+    telegram: [],
+    pushes: [],
+    failures: [],
+  };
+}
+
+// The slice of the sorted feed list this run checks. Each cron tick moves to
+// the next slice, so every feed is checked once per ceil(n / perRun) ticks.
+function feedsForRun(feeds, perRun, scheduledTime) {
+  if (feeds.length <= perRun) return feeds;
+  const slots = Math.ceil(feeds.length / perRun);
+  const slot = Math.floor((scheduledTime ?? Date.now()) / CRON_INTERVAL_MS) % slots;
+  return feeds.slice(slot * perRun, (slot + 1) * perRun);
+}
+
+// Records why an outbound call failed. Cloudflare's own subrequest-limit error
+// ends the run's sending: everything left retries on the next tick.
+function noteFailure(budget, err, url) {
+  const message = String(err?.message ?? err).slice(0, 120);
+  budget.failures.push(url ? `${hostOf(url)}: ${message}` : message);
+  if (/too many subrequests/i.test(message)) {
+    budget.hitLimit = true;
+    budget.left = 0;
+  }
+}
+
+// Hostname for log lines. Never throws: feed URLs come from clients and are
+// only checked to start with "http", so new URL() can reject them.
+function hostOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return String(url).slice(0, 60);
   }
 }
 
@@ -400,7 +460,8 @@ function isOk(status) {
 }
 
 async function deliverPush(subscription, pending, env, budget) {
-  const status = spend(budget) ? await sendPush(subscription, env) : 0;
+  const status = spend(budget) ? await sendPush(subscription, env, budget) : 0;
+  if (status) budget.pushes.push(status);
   // 404/410: the push subscription is gone.
   if (status === 404 || status === 410) return { gone: true, delivered: {} };
   return { gone: false, delivered: isOk(status) ? latestKeys(pending) : {} };
@@ -486,7 +547,7 @@ function escapeHtml(text) {
 
 // --- Feed parsing (regex only: Workers have no DOMParser) ---
 
-async function fetchFeed(feedUrl) {
+async function fetchFeed(feedUrl, budget) {
   try {
     const res = await fetch(feedUrl, {
       redirect: 'follow',
@@ -496,9 +557,15 @@ async function fetchFeed(feedUrl) {
       },
       cf: { cacheTtl: 300, cacheEverything: true },
     });
-    if (!res.ok) return null;
-    return parseFeed(await res.text());
-  } catch {
+    if (!res.ok) {
+      budget.failures.push(`${hostOf(feedUrl)}: HTTP ${res.status}`);
+      return null;
+    }
+    const feed = parseFeed(await res.text());
+    if (feed.items.length === 0) budget.failures.push(`${hostOf(feedUrl)}: no items parsed`);
+    return feed;
+  } catch (err) {
+    noteFailure(budget, err, feedUrl);
     return null;
   }
 }
@@ -588,7 +655,7 @@ function truncate(text, max) {
 
 // --- VAPID (RFC 8292) — payload-free push needs only a signed JWT ---
 
-async function sendPush(subscription, env) {
+async function sendPush(subscription, env, budget) {
   try {
     const audience = new URL(subscription.endpoint).origin;
     const jwt = await signVapidJwt(audience, env);
@@ -601,7 +668,8 @@ async function sendPush(subscription, env) {
       },
     });
     return res.status;
-  } catch {
+  } catch (err) {
+    noteFailure(budget, err);
     return 0;
   }
 }
