@@ -115,6 +115,19 @@ export const textStyles = {
   caption: { fontSize: 12, fontWeight: 600, letterSpacing: '0.02em', lineHeight: 1.3 },
 } as const satisfies Record<string, CSSProperties>;
 
+// Re-points the text and tint tokens at white-on-scrim values for everything
+// inside a container that sits over a photo, so shared components (titles,
+// muted text, attribution links, action buttons) need no "on photo" variants.
+export const onPhotoVars = {
+  '--fd-primary': 'var(--fd-on-scrim)',
+  '--fd-on-primary': 'var(--fd-scrim)',
+  '--fd-on-surface': 'color-mix(in srgb, var(--fd-on-scrim) 90%, transparent)',
+  '--fd-on-surface-variant': 'color-mix(in srgb, var(--fd-on-scrim) 75%, transparent)',
+  '--fd-text-secondary': 'color-mix(in srgb, var(--fd-on-scrim) 75%, transparent)',
+  '--fd-outline-variant': 'color-mix(in srgb, var(--fd-on-scrim) 25%, transparent)',
+  '--fd-surface-container-high': 'color-mix(in srgb, var(--fd-on-scrim) 16%, transparent)',
+} as CSSProperties;
+
 // Corner radii in px: controls (inputs, small buttons), cards and panels,
 // sheets and modals, and fully rounded pills.
 export const radii = { control: 12, card: 20, sheet: 28, pill: 999 } as const;

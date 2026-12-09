@@ -180,7 +180,7 @@ Used for tags (e.g., "Technology," "Unread"). They should be low-profile: a Slat
 Inputs are Graphite (#1C1C1C) with a subtle 1px border. On focus, the border changes to Slate Gray, and the background remains dark. No glows or shadows.
 
 ### Article Cards
-Feed photos in the article lists (hero, grid, compact rows, search results) render in **grayscale**, keeping the interface monochrome. Cards sit on Graphite with a soft 1px border at 60% Slate Gray and 20px corners; the image fills the top at 16:9. Metadata reads "Source · 3h ago". Text over a photo is white on a dark `scrim` gradient (`scrim`/`onScrim` tokens) in both colour schemes.
+Feed photos in the article lists (hero, grid, compact rows, search results) and the For You photo cards render in **grayscale**, keeping the interface monochrome. Cards sit on Graphite with a soft 1px border at 60% Slate Gray and 20px corners; the image fills the top at 16:9. Metadata reads "Source · 3h ago". Text over a photo is white on a dark `scrim` gradient (`scrim`/`onScrim` tokens) in both colour schemes.
 
 ### Motion and Interaction
 Clickable cards use `className="fd-card"` (press scale 0.985, image zoom and stronger border on hover); custom buttons and rows use `fd-pressable` (press scale 0.98, hover tint). Easing is Material 3 "emphasized" (`motion` in the theme). Whole-card click targets use `pressableProps` so they are focusable and work with Enter and Space. `prefers-reduced-motion` turns all of it off.

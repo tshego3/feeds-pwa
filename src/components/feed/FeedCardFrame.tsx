@@ -11,7 +11,7 @@ import {
   IconVolume,
 } from '@tabler/icons-react';
 import type { FeedCard } from '../../types';
-import { alpha, motion, radii, textStyles, tokens } from '../../theme';
+import { alpha, motion, onPhotoVars, radii, textStyles, tokens } from '../../theme';
 
 export interface CardActions {
   readonly onSave?: () => void;
@@ -29,13 +29,16 @@ interface FeedCardFrameProps extends CardActions {
   readonly label: string;
   readonly titleId: string;
   readonly openLabel?: string;
+  /** The card body fills the card with a photo (news, topic, daily cards):
+      the label and phone action row switch to white-on-photo styling. */
+  readonly photo?: boolean;
   readonly children: ReactNode;
 }
 
 // One full-screen snap page of the For You feed: the card body plus the
 // action rail. Actions render only when their handler is given.
 export function FeedCardFrame(props: FeedCardFrameProps) {
-  const { card, index, label, titleId, children } = props;
+  const { card, index, label, titleId, photo = false, children } = props;
   const isDesktop = useMediaQuery('(min-width: 768px)');
   return (
     <Box
@@ -65,11 +68,14 @@ export function FeedCardFrame(props: FeedCardFrameProps) {
             flexDirection: 'column',
             borderRadius: radii.sheet,
             overflow: 'hidden',
+            // Photo bodies draw their image and scrim at zIndex -1.
+            position: 'relative',
+            isolation: 'isolate',
             backgroundColor: tokens.surfaceContainerLow,
             border: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
           }}
         >
-          <Box style={{ padding: '16px 20px 0' }}>
+          <Box style={{ padding: '16px 20px 0', ...(photo ? onPhotoVars : undefined) }}>
             <Text
               component="span"
               style={{
@@ -80,7 +86,11 @@ export function FeedCardFrame(props: FeedCardFrameProps) {
                 letterSpacing: '0.06em',
                 textTransform: 'uppercase',
                 color: tokens.primary,
-                backgroundColor: tokens.surfaceContainerHigh,
+                // Over a photo the top of the card has no scrim, so the pill
+                // brings its own dark frosted backing to read on light images.
+                backgroundColor: photo ? alpha(tokens.scrim, 40) : tokens.surfaceContainerHigh,
+                backdropFilter: photo ? 'blur(12px)' : undefined,
+                WebkitBackdropFilter: photo ? 'blur(12px)' : undefined,
               }}
             >
               {label}
@@ -89,7 +99,7 @@ export function FeedCardFrame(props: FeedCardFrameProps) {
           {children}
           {/* Phones: actions sit in a row under the content, so they never
               cover text. Desktop: a rail beside the card. */}
-          {!isDesktop && <ActionRail {...props} isDesktop={false} />}
+          {!isDesktop && <ActionRail {...props} isDesktop={false} photo={photo} />}
         </Box>
         {isDesktop && <ActionRail {...props} isDesktop />}
       </Box>
@@ -101,9 +111,12 @@ interface RailProps extends CardActions {
   readonly isSaved: boolean;
   readonly isDesktop: boolean;
   readonly openLabel?: string;
+  readonly photo?: boolean;
 }
 
-function ActionRail({ isSaved, isDesktop, openLabel, ...actions }: RailProps) {
+function ActionRail({ isSaved, isDesktop, openLabel, photo = false, ...actions }: RailProps) {
+  // The desktop rail sits beside the card, not over its photo.
+  const onPhoto = photo && !isDesktop;
   return (
     <Box
       role="toolbar"
@@ -118,25 +131,26 @@ function ActionRail({ isSaved, isDesktop, openLabel, ...actions }: RailProps) {
               padding: '8px 12px 12px',
               borderTop: `1px solid ${alpha(tokens.outlineVariant, 60)}`,
               flexShrink: 0,
+              ...(onPhoto ? onPhotoVars : undefined),
             }
       }
     >
-      <RailButton label={isSaved ? 'Remove from saved' : 'Save'} onClick={actions.onSave} active={isSaved}>
+      <RailButton label={isSaved ? 'Remove from saved' : 'Save'} onClick={actions.onSave} active={isSaved} onPhoto={onPhoto}>
         {isSaved ? <IconBookmarkFilled size={20} /> : <IconBookmark size={20} />}
       </RailButton>
-      <RailButton label="Listen" onClick={actions.onListen}>
+      <RailButton label="Listen" onClick={actions.onListen} onPhoto={onPhoto}>
         <IconVolume size={20} />
       </RailButton>
-      <RailButton label={openLabel ?? 'Open'} onClick={actions.onOpen}>
+      <RailButton label={openLabel ?? 'Open'} onClick={actions.onOpen} onPhoto={onPhoto}>
         <IconExternalLink size={20} />
       </RailButton>
-      <RailButton label="Learn: turn this article into a lesson" onClick={actions.onLearn}>
+      <RailButton label="Learn: turn this article into a lesson" onClick={actions.onLearn} onPhoto={onPhoto}>
         <IconSchool size={20} />
       </RailButton>
-      <RailButton label="Share" onClick={actions.onShare}>
+      <RailButton label="Share" onClick={actions.onShare} onPhoto={onPhoto}>
         <IconShare size={20} />
       </RailButton>
-      <RailButton label="Not interested in this topic" onClick={actions.onNotInterested}>
+      <RailButton label="Not interested in this topic" onClick={actions.onNotInterested} onPhoto={onPhoto}>
         <IconEyeOff size={20} />
       </RailButton>
     </Box>
@@ -147,10 +161,12 @@ interface RailButtonProps {
   readonly label: string;
   readonly onClick?: () => void;
   readonly active?: boolean;
+  /** Over a photo: frosted backing. Elsewhere there is nothing to blur. */
+  readonly onPhoto?: boolean;
   readonly children: ReactNode;
 }
 
-function RailButton({ label, onClick, active = false, children }: RailButtonProps) {
+function RailButton({ label, onClick, active = false, onPhoto = false, children }: RailButtonProps) {
   if (!onClick) return null;
   return (
     <ActionIcon
@@ -164,6 +180,8 @@ function RailButton({ label, onClick, active = false, children }: RailButtonProp
         backgroundColor: active ? tokens.primary : tokens.surfaceContainerHigh,
         color: active ? tokens.onPrimary : tokens.onSurface,
         border: `1px solid ${active ? tokens.primary : alpha(tokens.outlineVariant, 60)}`,
+        backdropFilter: onPhoto ? 'blur(12px)' : undefined,
+        WebkitBackdropFilter: onPhoto ? 'blur(12px)' : undefined,
         transition: `background-color ${motion.fast} ${motion.ease}, color ${motion.fast} ${motion.ease}`,
       }}
     >

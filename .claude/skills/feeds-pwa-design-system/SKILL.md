@@ -47,7 +47,7 @@ Full specification lives in `docs/design-system.md`. `src/theme/` is the single 
 
 1. Use `textStyles` from `src/theme/` (display, title, headline, body, callout, subhead, footnote, caption). 12px is the minimum size.
 2. Top-level screens use `ScreenHeader`. Article dates use `relativeDate` (`src/components/dateLabels.ts`).
-3. Feed photos in article lists (hero, grid, compact rows, search results) use `ArticleImage grayscale`. Text over photos uses the `scrim`/`onScrim` tokens.
+3. Feed photos in article lists (hero, grid, compact rows, search results) and For You photo cards use `ArticleImage grayscale`. Text over photos uses the `scrim`/`onScrim` tokens.
 4. Clickable cards: `className="fd-card"` + `pressableProps`; custom buttons/rows: `className="fd-pressable"`.
 
 ## Styling Rules

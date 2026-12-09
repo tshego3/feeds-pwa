@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Box, Button, Text, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconX } from '@tabler/icons-react';
 import type { BookRef, FeedItem, LessonCard, QuizQuestion, SavedIdea, StreakSummary, TopicSummary } from '../../types';
-import { alpha, radii, textStyles, tokens } from '../../theme';
+import { alpha, onPhotoVars, radii, textStyles, tokens } from '../../theme';
 import { splitSentences } from '../../learning/text';
 import { mirrorTextUrls } from '../../learning/sources';
 import { SourceAttribution } from './SourceAttribution';
@@ -10,6 +10,7 @@ import { DailyGoalRing } from './DailyGoalRing';
 import { ArticleImage } from '../ArticleImage';
 import { useResolvedImage } from '../../hooks/useResolvedImage';
 import { relativeDate } from '../dateLabels';
+import { PhotoScrim, TEXT_SCRIM_FADE_PX, textScrimStyle } from '../PhotoScrim';
 
 // Card bodies for the For You feed. Each renders from props only and sits
 // inside FeedCardFrame. All text renders as React text nodes.
@@ -25,11 +26,11 @@ export function ArticleInsightCard({ article, feedTitle, titleId }: TitledProps 
   // Feed image first, then the article page's og:image (same as the Dashboard).
   const imageUrl = useResolvedImage(article);
   return (
-    <CardBody media={<ArticleImage src={imageUrl} label={feedTitle} />}>
-      <Muted>{[feedTitle, relativeDate(article.pubDate)].filter(Boolean).join(' · ')}</Muted>
-      <CardTitle id={titleId}>{article.title}</CardTitle>
-      {teaser !== '' && <Body>{teaser}</Body>}
-    </CardBody>
+    <PhotoBody photo={<ArticleImage src={imageUrl} label={feedTitle} grayscale backdrop />}>
+      <MetaRow source={feedTitle} date={relativeDate(article.pubDate)} />
+      <CardTitle id={titleId} size={28} lines={3}>{article.title}</CardTitle>
+      {teaser !== '' && <Body lines={3}>{teaser}</Body>}
+    </PhotoBody>
   );
 }
 
@@ -70,14 +71,12 @@ export function QuoteCard({ text, book, titleId }: TitledProps & { readonly text
 
 export function TopicCard({ topic, titleId, label }: TitledProps & { readonly topic: TopicSummary; readonly label?: string }) {
   return (
-    <>
-      <CardBody media={<ArticleImage src={topic.thumbnailUrl} label={topic.title} />}>
-        {label && <Muted>{label}</Muted>}
-        <CardTitle id={titleId}>{topic.title}</CardTitle>
-        <Body>{topic.extract}</Body>
-      </CardBody>
-      <SourceAttribution label="Wikipedia" href={topic.pageUrl} license={WIKIPEDIA_LICENSE} />
-    </>
+    <PhotoBody photo={<ArticleImage src={topic.thumbnailUrl} label={topic.title} grayscale backdrop />}>
+      {label && <MetaRow source={label} />}
+      <CardTitle id={titleId} size={28} lines={3}>{topic.title}</CardTitle>
+      <Body lines={5}>{topic.extract}</Body>
+      <SourceAttribution label="Wikipedia" href={topic.pageUrl} license={WIKIPEDIA_LICENSE} inline />
+    </PhotoBody>
   );
 }
 
@@ -184,26 +183,68 @@ function bookTextHref(book: BookRef): string {
   return mirrorTextUrls(book.gutenbergId)[0] ?? '';
 }
 
-// `media` fills a fixed-height slot at the top, so cards with and without
-// images line up the same way while scrolling.
-function CardBody({ media, center = false, children }: { readonly media?: ReactNode; readonly center?: boolean; readonly children: ReactNode }) {
+// Text-only cards (book idea, quote, quiz, review, goal, end).
+function CardBody({ center = false, children }: { readonly center?: boolean; readonly children: ReactNode }) {
+  return (
+    <Box style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', justifyContent: center ? 'center' : 'flex-start', gap: 12, padding: '18px 22px' }}>
+      {children}
+    </Box>
+  );
+}
+
+// Matches the Feeds hero card: the photo fills the card, and the text sits at
+// the bottom over a blur-and-scrim that fades out towards the top.
+function PhotoBody({ photo, children }: { readonly photo: ReactNode; readonly children: ReactNode }) {
   return (
     <>
-      {media && (
-        <Box style={{ height: '42%', minHeight: 160, margin: '14px 14px 0', borderRadius: radii.card, overflow: 'hidden', flexShrink: 0, backgroundColor: tokens.surfaceContainerHigh }}>
-          {media}
-        </Box>
-      )}
-      <Box style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', justifyContent: center ? 'center' : 'flex-start', gap: 12, padding: '18px 22px' }}>
+      <Box aria-hidden style={{ position: 'absolute', inset: 0, zIndex: -1 }}>
+        {photo}
+      </Box>
+      <PhotoScrim height="72%" />
+      <Box style={{ flex: 1, minHeight: 24 }} />
+      <Box
+        style={{
+          ...onPhotoVars,
+          ...textScrimStyle,
+          maxHeight: '72%',
+          overflow: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          padding: `${18 + TEXT_SCRIM_FADE_PX}px 22px 18px`,
+        }}
+      >
         {children}
       </Box>
     </>
   );
 }
 
-function CardTitle({ id, size = 24, children }: { readonly id: string; readonly size?: number; readonly children: ReactNode }) {
+// Source pill and date, as on the Feeds hero card. Either may be empty.
+function MetaRow({ source, date }: { readonly source: string; readonly date?: string }) {
+  if (!source && !date) return null;
   return (
-    <Text id={id} component="h2" style={{ ...textStyles.title, margin: 0, fontSize: size, lineHeight: 1.22, color: tokens.primary }}>
+    <Box style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      {source && <Text
+        component="span"
+        style={{
+          ...textStyles.caption,
+          padding: '5px 10px',
+          borderRadius: radii.pill,
+          color: tokens.primary,
+          backgroundColor: alpha(tokens.scrim, 40),
+        }}
+      >
+        {source}
+      </Text>}
+      {date && <Text component="span" style={{ ...textStyles.caption, fontWeight: 500, color: tokens.textSecondary }}>{date}</Text>}
+    </Box>
+  );
+}
+
+function CardTitle({ id, size = 24, lines, children }: { readonly id: string; readonly size?: number; readonly lines?: number; readonly children: ReactNode }) {
+  return (
+    <Text id={id} component="h2" lineClamp={lines} style={{ ...textStyles.title, margin: 0, fontSize: size, lineHeight: 1.18, color: tokens.primary }}>
       {children}
     </Text>
   );
@@ -213,8 +254,8 @@ function Muted({ children }: { readonly children: ReactNode }) {
   return <Text style={{ ...textStyles.footnote, fontWeight: 500, color: tokens.textSecondary }}>{children}</Text>;
 }
 
-function Body({ children }: { readonly children: ReactNode }) {
-  return <Text style={{ ...textStyles.body, lineHeight: 1.6, color: tokens.onSurface }}>{children}</Text>;
+function Body({ lines, children }: { readonly lines?: number; readonly children: ReactNode }) {
+  return <Text lineClamp={lines} style={{ ...textStyles.body, lineHeight: 1.6, color: tokens.onSurface }}>{children}</Text>;
 }
 
 function PrimaryButton({ onClick, children }: { readonly onClick: () => void; readonly children: ReactNode }) {

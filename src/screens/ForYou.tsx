@@ -352,13 +352,13 @@ function FeedCardView({ card, index, position, isSaved, actions }: FeedCardViewP
   const frame = { card, index, isSaved, titleId, ...actions };
   switch (card.kind) {
     case 'article':
-      return <FeedCardFrame {...frame} label="News" openLabel="Read article"><ArticleInsightCard article={card.article} feedTitle={card.feedTitle} titleId={titleId} /></FeedCardFrame>;
+      return <FeedCardFrame {...frame} photo label="News" openLabel="Read article"><ArticleInsightCard article={card.article} feedTitle={card.feedTitle} titleId={titleId} /></FeedCardFrame>;
     case 'book-idea':
       return <FeedCardFrame {...frame} label="Book idea" openLabel="Open book summary"><BookIdeaCard book={card.book} idea={card.idea} total={card.total} coverUrl={coverUrl(card.book.gutenbergId)} titleId={titleId} /></FeedCardFrame>;
     case 'topic':
-      return <FeedCardFrame {...frame} label={interestTitle(card.interest)} openLabel="Open on Wikipedia"><TopicCard topic={card.topic} titleId={titleId} /></FeedCardFrame>;
+      return <FeedCardFrame {...frame} photo label={interestTitle(card.interest)} openLabel="Open on Wikipedia"><TopicCard topic={card.topic} titleId={titleId} /></FeedCardFrame>;
     case 'daily':
-      return <FeedCardFrame {...frame} label="Daily" openLabel="Open on Wikipedia"><TopicCard topic={card.topic} label={card.label} titleId={titleId} /></FeedCardFrame>;
+      return <FeedCardFrame {...frame} photo label="Daily" openLabel="Open on Wikipedia"><TopicCard topic={card.topic} label={card.label} titleId={titleId} /></FeedCardFrame>;
     case 'quote':
       return <FeedCardFrame {...frame} label="Quote"><QuoteCard text={card.text} book={card.book} titleId={titleId} /></FeedCardFrame>;
     case 'quiz':

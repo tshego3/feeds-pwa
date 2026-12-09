@@ -6,6 +6,7 @@ import { useResolvedImage } from '../hooks/useResolvedImage';
 import { ArticleImage, sourceLabel } from './ArticleImage';
 import { relativeDate } from './dateLabels';
 import { CardTitle } from './CardTitle';
+import { PhotoScrim, TEXT_SCRIM_FADE_PX, textScrimStyle } from './PhotoScrim';
 
 interface FeaturedArticleCardProps {
   readonly article: FeedItem;
@@ -56,19 +57,20 @@ export function FeaturedArticleCard({
           <Box style={{ position: 'absolute', inset: 0, zIndex: -1 }}>
             <ArticleImage src={imageUrl} label={label} grayscale backdrop />
           </Box>
-          <Box
-            aria-hidden
-            style={{
-              position: 'absolute',
-              inset: 0,
-              zIndex: -1,
-              background: `linear-gradient(to top, ${alpha(tokens.scrim, 88)} 0%, ${alpha(tokens.scrim, 45)} 45%, transparent 75%)`,
-            }}
-          />
+          <PhotoScrim />
         </>
       )}
 
-      <Box style={{ padding: 'clamp(20px, 3vw, 32px)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <Box
+        style={{
+          ...(onPhoto ? textScrimStyle : undefined),
+          padding: 'clamp(20px, 3vw, 32px)',
+          paddingTop: onPhoto ? `calc(clamp(20px, 3vw, 32px) + ${TEXT_SCRIM_FADE_PX}px)` : undefined,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
         <MetaRow label={label} date={relativeDate(article.pubDate)} onPhoto={onPhoto} />
         <CardTitle
           as="h2"
