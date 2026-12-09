@@ -25,7 +25,7 @@
   { "id": 32, "title": "freeCodeCamp.org", "url": "https://www.freecodecamp.org/news/rss/", "groupId": "tech", "groupTitle": "Tech", "sortOrder": 31, "suppressHeroImage": false },
   { "id": 33, "title": "StationX - Cyber Security Blog", "url": "https://www.stationx.net/blog/feed/", "groupId": "tech", "groupTitle": "Tech", "sortOrder": 32, "suppressHeroImage": false },
   { "id": 34, "title": "ByteByteGo Newsletter", "url": "https://blog.bytebytego.com/feed", "groupId": "tech", "groupTitle": "Tech", "sortOrder": 33, "suppressHeroImage": false },
-  { "id": 46, "title": "Hacker News", "url": "https://news.ycombinator.com/rss", "groupId": "tech", "groupTitle": "Tech", "sortOrder": 34, "suppressHeroImage": true },
+  { "id": 47, "title": "Hacker News", "url": "https://hnrss.org/frontpage", "groupId": "tech", "groupTitle": "Tech", "sortOrder": 34, "suppressHeroImage": true },
   { "id": 39, "title": "C#", "url": "https://www.reddit.com/r/csharp.rss", "groupId": "reddit", "groupTitle": "Reddit", "sortOrder": 39, "suppressHeroImage": true },
   { "id": 40, "title": "UFC", "url": "https://www.reddit.com/r/ufc.rss", "groupId": "reddit", "groupTitle": "Reddit", "sortOrder": 40, "suppressHeroImage": true },
   { "id": 41, "title": ".NET", "url": "https://www.reddit.com/r/dotnet.rss", "groupId": "reddit", "groupTitle": "Reddit", "sortOrder": 41, "suppressHeroImage": true },
