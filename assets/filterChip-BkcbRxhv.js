@@ -1,1 +1,0 @@
-import{Bt as e,Rt as t}from"./preload-helper-CSJeAplH.js";function n(n){return{label:{...t.subhead,height:44,paddingInline:16,color:n?e.onPrimary:e.onSurface,backgroundColor:n?e.primary:`transparent`,border:`1px solid ${n?e.primary:e.outlineVariant}`},iconWrapper:{color:e.onPrimary},checkIcon:{color:e.onPrimary}}}export{n as t};
