@@ -227,6 +227,18 @@ npx gh-pages -d dist
 - Responses are edge-cached for 5 minutes (`cacheTtl: 300`), so repeated refreshes of the same feed often don't hit the origin at all.
 - If the daily limit is ever exceeded, the Worker returns errors until midnight UTC — the app degrades gracefully to direct fetches (feeds with CORS headers keep working).
 
+### Proxy secret (push worker → proxy)
+
+The push worker's cron fetches feeds through the proxy over a service binding (the proxy is placed near South Africa, where some feeds refuse other regions). Those calls carry no Origin header, so the proxy accepts an Origin-less request only when it sends the shared `PROXY_SECRET`; everything else without an allowed Origin gets 403, so the proxy is not an open proxy. Set the same value on both Workers, then deploy the proxy before the push worker:
+
+```bash
+KEY=$(openssl rand -hex 32)
+(cd proxy && printf %s "$KEY" | npx wrangler secret put PROXY_SECRET)
+(cd push-worker && printf %s "$KEY" | npx wrangler secret put PROXY_SECRET)
+unset KEY
+(cd proxy && npx wrangler deploy) && (cd push-worker && npx wrangler deploy)
+```
+
 ### Web Push Notifications Setup, A to Z (Cloudflare Worker)
 
 #### Why you need this

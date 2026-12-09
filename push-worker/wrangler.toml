@@ -14,6 +14,8 @@ TELEGRAM_BOT_USERNAME = "feeds_eoifilms_bot"
 # SUBREQUEST_LIMIT = "1000"
 # Feeds checked per cron run, rotating through the whole list (default 20).
 # With 45 feeds every feed is checked every 45 minutes on the 15-minute cron.
+# At most 31 while the PROXY service binding below is set (Cloudflare allows
+# 32 Worker invocations per request).
 # FEEDS_PER_RUN = "20"
 
 [triggers]
@@ -22,3 +24,12 @@ crons = ["*/15 * * * *"]
 [[kv_namespaces]]
 binding = "SUBS"
 id = "b098a272162843dfb4e89e3e17bb0154"
+
+# Feed fetches go through the feeds-proxy worker, which is placed near South
+# Africa (see proxy/wrangler.toml): cron runs execute anywhere, and some
+# South African sites refuse other regions.
+# The proxy only answers callers without an Origin header when they send its
+# PROXY_SECRET: set the same value on both workers (README, "Proxy secret").
+[[services]]
+binding = "PROXY"
+service = "feeds-proxy"

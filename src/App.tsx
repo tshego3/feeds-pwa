@@ -29,6 +29,7 @@ import {
 import { subscribeToPush } from './notifications/push';
 import { syncTelegram } from './notifications/telegram';
 import { syncDefaultFeeds } from './feed/defaultFeeds';
+import { webPageForFeed } from './feed/webOnlyFeeds';
 import {
   getAutoRefreshPreference,
   setAutoRefreshPreference,
@@ -91,7 +92,7 @@ export function App() {
 
   // Pull-to-refresh (selected feed only — fast, user-visible)
   const silentRefresh = useCallback(async () => {
-    if (!selectedFeed) return;
+    if (!selectedFeed || webPageForFeed(selectedFeed.url)) return;
     try {
       await refreshFeed(selectedFeed);
     } catch {
@@ -108,7 +109,9 @@ export function App() {
   // a large subscription list from serializing into a minutes-long sweep
   // without hammering the proxy.
   const refreshAllFeeds = useCallback(async () => {
-    const subs = await getAllSubscriptions();
+    // Web-only feeds (Reddit) are never fetched: their screen links out, so
+    // caching them or notifying about them would lead nowhere.
+    const subs = (await getAllSubscriptions()).filter((feed) => webPageForFeed(feed.url) === null);
     const concurrency = 4;
     for (let i = 0; i < subs.length; i += concurrency) {
       await Promise.all(
@@ -211,6 +214,11 @@ export function App() {
     setIsLoading(true);
     setErrorMessage(null);
     setArticles([]);
+    // Reddit and similar: the Feeds screen links to the web page instead.
+    if (webPageForFeed(feed.url)) {
+      setIsLoading(false);
+      return;
+    }
 
     try {
       const xml = await fetchFeedXml(feed.url);
@@ -435,6 +443,7 @@ export function App() {
             errorMessage={errorMessage}
             suppressHeroImage={(selectedFeed?.suppressHeroImage ?? false) || !showImages}
             feedTitle={selectedFeed?.title ?? 'All Articles'}
+            webPageUrl={selectedFeed ? webPageForFeed(selectedFeed.url) : null}
             onSelectArticle={handleSelectArticle}
             onRetry={() => selectedFeed && selectFeed(selectedFeed)}
           />

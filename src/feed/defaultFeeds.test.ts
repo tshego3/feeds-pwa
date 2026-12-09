@@ -25,3 +25,21 @@ describe('retiredSubscriptions', () => {
     expect(retiredSubscriptions(subs, RETIRED_DEFAULT_FEEDS).map((f) => f.id)).toEqual([50]);
   });
 });
+
+describe('newDefaultFeeds with a moved default feed', () => {
+  const moved = [{ oldId: 46, oldUrl: 'https://news.ycombinator.com/rss', newUrl: 'https://hnrss.org/frontpage' }];
+  const movedSeed = [feed(1, 'https://a/rss'), feed(47, 'https://hnrss.org/frontpage')];
+
+  it('replaces the old feed for an install that still subscribes to it', () => {
+    const subscribed = new Set(['https://news.ycombinator.com/rss']);
+    expect(newDefaultFeeds(movedSeed, subscribed, 46, moved).map((f) => f.id)).toEqual([47]);
+  });
+
+  it('does not bring back a feed the user deleted under its old URL', () => {
+    expect(newDefaultFeeds(movedSeed, new Set(), 46, moved)).toEqual([]);
+  });
+
+  it('adds the replacement to an install that never saw the old feed', () => {
+    expect(newDefaultFeeds(movedSeed, new Set(), 45, moved).map((f) => f.id)).toEqual([47]);
+  });
+});

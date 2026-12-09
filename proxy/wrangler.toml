@@ -2,3 +2,14 @@ name = "feeds-proxy"
 main = "cors-proxy-worker.js"
 compatibility_date = "2026-07-01"
 workers_dev = true
+
+# Run near South Africa. Several feeds (MyBroadband, BusinessTech, Daily
+# Investor) refuse requests from Cloudflare data centres outside the
+# region. The push worker's cron, which Cloudflare runs anywhere, fetches
+# its feeds through this worker for the same reason.
+[placement]
+region = "aws:af-south-1"
+
+# Callers without an Origin header (the push worker's cron) must send this
+# worker's PROXY_SECRET; set the same value on push-worker (README,
+# "Proxy secret"). Browser requests need only an allowed Origin.

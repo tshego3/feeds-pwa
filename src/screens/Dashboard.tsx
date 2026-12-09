@@ -5,6 +5,7 @@ import { FeaturedArticleCard } from '../components/FeaturedArticleCard';
 import { ArticleCard, CompactArticleRow } from '../components/ArticleCard';
 import { ErrorState, EmptyState, LoadingSkeleton } from '../components/StateViews';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { IconExternalLink, IconWorldWww } from '@tabler/icons-react';
 
 // The article column fills the space the sidebar leaves. The cap only engages
 // on very wide monitors, where full-bleed compact rows would stretch a single
@@ -17,6 +18,8 @@ interface DashboardProps {
   readonly errorMessage: string | null;
   readonly suppressHeroImage: boolean;
   readonly feedTitle: string;
+  /** Set for web-only feeds (Reddit): link out instead of listing articles. */
+  readonly webPageUrl?: string | null;
   readonly onSelectArticle: (article: FeedItem) => void;
   readonly onRetry: () => void;
 }
@@ -27,6 +30,7 @@ export function Dashboard({
   errorMessage,
   suppressHeroImage,
   feedTitle,
+  webPageUrl,
   onSelectArticle,
   onRetry,
 }: DashboardProps) {
@@ -34,6 +38,10 @@ export function Dashboard({
     (article: FeedItem) => onSelectArticle(article),
     [onSelectArticle],
   );
+
+  if (webPageUrl) {
+    return <WebOnlyFeed title={feedTitle} url={webPageUrl} />;
+  }
 
   // 4-branch rendering
   if (isLoading) {
@@ -102,6 +110,27 @@ export function Dashboard({
           ))}
         </Box>
       )}
+    </Box>
+  );
+}
+
+// Reddit refuses feed readers and in-app frames, so its feeds open on the
+// web (or in the Reddit app on phones) instead.
+function WebOnlyFeed({ title, url }: { readonly title: string; readonly url: string }) {
+  const label = new URL(url).pathname.replace(/\/$/, '').slice(1);
+  return (
+    <Box style={{ maxWidth: CONTENT_MAX_WIDTH, margin: '0 auto', paddingBottom: 80 }}>
+      <ScreenHeader title={title} subtitle="Reddit" />
+      <EmptyState
+        icon={IconWorldWww}
+        title="Opens on Reddit"
+        message="Reddit does not allow its posts to be read inside other apps. Open this subreddit in your browser or the Reddit app."
+        primary={{
+          label: `Open ${label}`,
+          icon: <IconExternalLink size={16} />,
+          onClick: () => window.open(url, '_blank', 'noopener,noreferrer'),
+        }}
+      />
     </Box>
   );
 }

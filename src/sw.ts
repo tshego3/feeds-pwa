@@ -8,6 +8,7 @@ import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 import { fetchFeedXml } from './feed/fetcher';
 import { BOOK_PURPOSE, LESSON_PURPOSE, PROXY_ORIGIN } from './feed/proxy';
 import { parseFeedXmlSw } from './feed/swParser';
+import { webPageForFeed } from './feed/webOnlyFeeds';
 import type { FeedItem } from './types';
 
 declare const self: ServiceWorkerGlobalScope;
@@ -189,7 +190,8 @@ async function backgroundRefreshFeeds(): Promise<number> {
 
   let totalNewArticles = 0;
   try {
-    const subscriptions = await readSubscriptions(db);
+    // Web-only feeds (Reddit) are never fetched: the app links them out.
+    const subscriptions = (await readSubscriptions(db)).filter((feed) => webPageForFeed(feed.url) === null);
     if (subscriptions.length === 0) return 0;
 
     for (let i = 0; i < subscriptions.length; i += REFRESH_CONCURRENCY) {

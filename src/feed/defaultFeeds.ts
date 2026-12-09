@@ -8,24 +8,45 @@ import { fetchWithTimeout } from './proxy';
 const SEED_FETCH_TIMEOUT_MS = 5000;
 
 // Default feeds that died (gone, retired, or now serving a web page instead
-// of a feed), removed from public/feeds.json on 2026-12-09. Installs that
-// still subscribe to them drop them once; bump RETIRED_REVISION whenever this
-// list grows. A feed the user re-adds afterwards is left alone.
-export const RETIRED_DEFAULT_FEEDS: readonly string[] = [
-  'https://www.wrc.com/templates/generated/1/raw/en.xml',
-  'https://rss.iol.io/gq/all-content-feed',
-  'https://freshmenmag.co.za/feed/',
-  'https://feeds.24.com/articles/news24/TopStories/rss',
-  'https://mdntvlive.com/category/mdn-news/feed/',
-  'https://www.codeproject.com/WebServices/ArticleRSS.aspx',
-  'https://www.c-sharpcorner.com/rss/latestcontentall.aspx',
-  'https://www.c-sharpcorner.com/rss/news.aspx',
-  'https://www.runtastic.com/blog/en/category/cardio/feed/',
-  'https://www.runtastic.com/blog/en/category/strength/feed/',
-  'https://www.runtastic.com/blog/en/category/nutrition/feed/',
-  'https://www.runtastic.com/blog/en/category/daily-habits/feed/',
+// of a feed), removed from public/feeds.json. One list per revision: an
+// install drops only the feeds of revisions it has not run yet, so a feed the
+// user re-adds after its revision ran is left alone. Add a new list (do not
+// extend an old one) whenever more feeds retire.
+const RETIRED_BY_REVISION: readonly (readonly string[])[] = [
+  // Revision 1 (2026-12-09).
+  [
+    'https://www.wrc.com/templates/generated/1/raw/en.xml',
+    'https://rss.iol.io/gq/all-content-feed',
+    'https://freshmenmag.co.za/feed/',
+    'https://feeds.24.com/articles/news24/TopStories/rss',
+    'https://mdntvlive.com/category/mdn-news/feed/',
+    'https://www.codeproject.com/WebServices/ArticleRSS.aspx',
+    'https://www.c-sharpcorner.com/rss/latestcontentall.aspx',
+    'https://www.c-sharpcorner.com/rss/news.aspx',
+    'https://www.runtastic.com/blog/en/category/cardio/feed/',
+    'https://www.runtastic.com/blog/en/category/strength/feed/',
+    'https://www.runtastic.com/blog/en/category/nutrition/feed/',
+    'https://www.runtastic.com/blog/en/category/daily-habits/feed/',
+  ],
+  // Revision 2: Hacker News refuses requests from Cloudflare (HTTP 419), so
+  // the default moved to hnrss.org (seed id 47).
+  ['https://news.ycombinator.com/rss'],
 ];
-const RETIRED_REVISION = 1;
+export const RETIRED_DEFAULT_FEEDS: readonly string[] = RETIRED_BY_REVISION.flat();
+const RETIRED_REVISION = RETIRED_BY_REVISION.length;
+
+// Retired default feeds whose replacement has a new seed id. An install that
+// saw the old feed (old id <= its known max id) gets the replacement only if
+// it still subscribes to the old URL, so a user who deleted the old feed does
+// not get it back under a new id.
+export interface MovedDefaultFeed {
+  readonly oldId: number;
+  readonly oldUrl: string;
+  readonly newUrl: string;
+}
+export const MOVED_DEFAULT_FEEDS: readonly MovedDefaultFeed[] = [
+  { oldId: 46, oldUrl: 'https://news.ycombinator.com/rss', newUrl: 'https://hnrss.org/frontpage' },
+];
 
 // The default feed list (public/feeds.json) seeds an empty install. Feeds
 // added to it later reach existing installs once: each install remembers the
@@ -65,12 +86,19 @@ async function runSync(): Promise<void> {
   // make a default feed the user deleted come back later.
   const seedIds = seed.map((f) => f.id).filter((id) => Number.isInteger(id));
   setSeedMaxId(Math.max(getSeedMaxId(), ...seedIds));
-  await removeRetiredFeeds();
+  await removeRetiredFeeds(seed);
 }
 
-async function removeRetiredFeeds(): Promise<void> {
-  if (getRetiredRevision() >= RETIRED_REVISION) return;
-  for (const feed of retiredSubscriptions(await getAllSubscriptions(), RETIRED_DEFAULT_FEEDS)) {
+async function removeRetiredFeeds(seed: readonly RssFeedModel[]): Promise<void> {
+  const ranRevision = getRetiredRevision();
+  if (ranRevision >= RETIRED_REVISION) return;
+  // A moved feed's old URL goes only once the seed carries its replacement
+  // (offered above). A stale feeds.json would otherwise drop the old feed
+  // with nothing in its place, and the replacement would never be offered.
+  const seedUrls = new Set(seed.map((f) => f.url));
+  if (MOVED_DEFAULT_FEEDS.some((m) => !seedUrls.has(m.newUrl))) return;
+  const retiredUrls = RETIRED_BY_REVISION.slice(Math.max(ranRevision, 0)).flat();
+  for (const feed of retiredSubscriptions(await getAllSubscriptions(), retiredUrls)) {
     await removeSubscription(feed.id);
   }
   setRetiredRevision(RETIRED_REVISION);
@@ -88,8 +116,13 @@ export function newDefaultFeeds(
   seed: readonly RssFeedModel[],
   subscribedUrls: ReadonlySet<string>,
   knownMaxId: number,
+  moved: readonly MovedDefaultFeed[] = MOVED_DEFAULT_FEEDS,
 ): RssFeedModel[] {
-  return seed.filter((f) => f.id > knownMaxId && !subscribedUrls.has(f.url));
+  return seed.filter((f) => {
+    if (f.id <= knownMaxId || subscribedUrls.has(f.url)) return false;
+    const replaced = moved.find((m) => m.newUrl === f.url && m.oldId <= knownMaxId);
+    return !replaced || subscribedUrls.has(replaced.oldUrl);
+  });
 }
 
 async function loadSeed(): Promise<RssFeedModel[]> {

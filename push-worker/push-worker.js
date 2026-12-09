@@ -50,6 +50,10 @@ const DEFAULT_SUBREQUEST_LIMIT = 50;
 // spends its whole budget on fetches and always has room to send. Set the
 // FEEDS_PER_RUN var to change it (a paid plan can fetch every feed each run).
 const DEFAULT_FEEDS_PER_RUN = 20;
+// Cloudflare allows 32 Worker invocations per request, this run included, and
+// each feed fetched through the PROXY service binding is one. Feeds past that
+// would throw, so a run with the binding fetches at most this many.
+const MAX_PROXIED_FEEDS_PER_RUN = 31;
 const CRON_INTERVAL_MS = 15 * 60 * 1000;
 const MAX_SUMMARY_CHARS = 600;
 
@@ -283,13 +287,14 @@ async function checkFeedsAndPush(env, scheduledTime) {
   const chatIds = await readChatLinks(env, names);
   const records = (await readSubscribers(env, names, chatIds)).filter(Boolean);
 
-  const allFeeds = [...new Set(records.flatMap((r) => r.record.feeds))].sort();
-  const perRun = Number(env.FEEDS_PER_RUN) || DEFAULT_FEEDS_PER_RUN;
+  const allFeeds = [...new Set(records.flatMap((r) => r.record.feeds))].filter((u) => !isWebOnlyFeed(u)).sort();
+  const configuredPerRun = Number(env.FEEDS_PER_RUN) || DEFAULT_FEEDS_PER_RUN;
+  const perRun = env.PROXY ? Math.min(configuredPerRun, MAX_PROXIED_FEEDS_PER_RUN) : configuredPerRun;
   const feeds = feedsForRun(allFeeds, perRun, scheduledTime).slice(0, budget.left);
   const feedsByUrl = new Map();
   await Promise.all(
     feeds.map(async (url) => {
-      const feed = spend(budget) ? await fetchFeed(url, budget) : null;
+      const feed = spend(budget) ? await fetchFeed(url, budget, env) : null;
       if (feed && feed.items.length > 0) feedsByUrl.set(url, feed);
     }),
   );
@@ -311,13 +316,25 @@ async function checkFeedsAndPush(env, scheduledTime) {
     failures: budget.failures.slice(0, 8),
     hitLimit: budget.hitLimit,
     budgetLeft: budget.left,
+    placement: budget.placement ?? null,
   }));
+}
+
+// Reddit refuses feed readers (429/403/empty feeds), so its feeds would only
+// waste a subrequest each run. Mirrors src/feed/webOnlyFeeds.ts.
+function isWebOnlyFeed(url) {
+  try {
+    return /(^|\.)reddit\.com$/.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
 }
 
 function newRunBudget(env) {
   return {
     left: Number(env.SUBREQUEST_LIMIT) || DEFAULT_SUBREQUEST_LIMIT,
     hitLimit: false,
+    placement: null,
     telegram: [],
     pushes: [],
     failures: [],
@@ -547,16 +564,10 @@ function escapeHtml(text) {
 
 // --- Feed parsing (regex only: Workers have no DOMParser) ---
 
-async function fetchFeed(feedUrl, budget) {
+async function fetchFeed(feedUrl, budget, env) {
   try {
-    const res = await fetch(feedUrl, {
-      redirect: 'follow',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; feeds-pwa RSS reader)',
-        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
-      },
-      cf: { cacheTtl: 300, cacheEverything: true },
-    });
+    const res = await requestFeed(feedUrl, env);
+    budget.placement ??= res.headers.get('X-Placement');
     if (!res.ok) {
       budget.failures.push(`${hostOf(feedUrl)}: HTTP ${res.status}`);
       return null;
@@ -568,6 +579,26 @@ async function fetchFeed(feedUrl, budget) {
     noteFailure(budget, err, feedUrl);
     return null;
   }
+}
+
+// Through the feeds-proxy service binding when it is configured (it runs near
+// South Africa); a direct fetch otherwise, e.g. in local tests.
+function requestFeed(feedUrl, env) {
+  if (env.PROXY) {
+    // Service-binding calls carry no Origin; the shared secret is how the
+    // proxy tells them apart from strangers.
+    return env.PROXY.fetch(`https://feeds-proxy/?url=${encodeURIComponent(feedUrl)}`, {
+      headers: { 'X-Proxy-Key': env.PROXY_SECRET ?? '' },
+    });
+  }
+  return fetch(feedUrl, {
+    redirect: 'follow',
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; feeds-pwa RSS reader)',
+      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+    },
+    cf: { cacheTtl: 300, cacheEverything: true },
+  });
 }
 
 function parseFeed(xml) {

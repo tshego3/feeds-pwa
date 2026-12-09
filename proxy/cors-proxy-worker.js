@@ -27,7 +27,7 @@ function isAllowedOrigin(origin) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const targetParam = new URL(request.url).searchParams.get('url');
     if (!targetParam) {
       return new Response('Missing ?url= parameter', { status: 400 });
@@ -43,10 +43,13 @@ export default {
       return new Response('Invalid url scheme', { status: 400 });
     }
 
-    // Only serve the PWA (and local dev) — keeps the worker from being
-    // abused as an open proxy.
+    // Only serve the PWA (and local dev), whose fetches always carry an
+    // Origin, and the push worker, which has no Origin but sends the shared
+    // PROXY_SECRET. Anything else (curl, scripts) is refused, so the worker
+    // cannot be used as an open proxy.
     const origin = request.headers.get('Origin');
-    if (origin && !isAllowedOrigin(origin)) {
+    const allowed = origin ? isAllowedOrigin(origin) : secretMatches(request.headers.get('X-Proxy-Key'), env.PROXY_SECRET);
+    if (!allowed) {
       return new Response('Forbidden', { status: 403 });
     }
 
@@ -68,7 +71,18 @@ export default {
         'Access-Control-Allow-Origin': origin && isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0],
         Vary: 'Origin',
         'Cache-Control': 'public, max-age=300',
+        // Where Cloudflare ran this request (e.g. "remote-CPT"), to confirm
+        // the placement hint in wrangler.toml took effect.
+        'X-Placement': request.headers.get('cf-placement') ?? 'none',
       },
     });
   },
 };
+
+// Constant-time comparison, so response timing does not leak the secret.
+function secretMatches(given, expected) {
+  if (!expected || typeof given !== 'string') return false;
+  const a = new TextEncoder().encode(given);
+  const b = new TextEncoder().encode(expected);
+  return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
+}

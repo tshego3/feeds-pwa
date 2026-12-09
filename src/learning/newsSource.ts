@@ -2,6 +2,7 @@ import type { RssFeedModel } from '../types';
 import { cacheArticles, getAllSubscriptions } from '../db';
 import { fetchFeedXml, parseRssXml } from '../feed';
 import { getTopFeedUrls } from '../preferences';
+import { webPageForFeed } from '../feed/webOnlyFeeds';
 
 // Keeps For You news fresh: fetches subscriptions in rotation, top feeds
 // first, so the feed draws on every subscription rather than only the feeds
@@ -31,6 +32,8 @@ export async function loadNewsSources(): Promise<NewsSources> {
 export async function refreshNews(sources: NewsSources, now: number): Promise<number> {
   const fetchedAt = readFetchedAt();
   const due = [...sources.subscriptions]
+    // Web-only feeds (Reddit) always fail to fetch, so they never take a slot.
+    .filter((feed) => webPageForFeed(feed.url) === null)
     .filter((feed) => now - (fetchedAt[feed.id] ?? 0) >= REFRESH_INTERVAL_MS)
     .sort((a, b) => rank(a, sources, fetchedAt) - rank(b, sources, fetchedAt))
     .slice(0, FEEDS_PER_ROUND);
