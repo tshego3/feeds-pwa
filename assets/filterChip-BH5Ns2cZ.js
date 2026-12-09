@@ -1,1 +1,0 @@
-import{Ht as e,Wt as t}from"./preload-helper-DEl7GJzh.js";function n(n){return{label:{...e.subhead,height:44,paddingInline:16,color:n?t.onPrimary:t.onSurface,backgroundColor:n?t.primary:`transparent`,border:`1px solid ${n?t.primary:t.outlineVariant}`},iconWrapper:{color:t.onPrimary},checkIcon:{color:t.onPrimary}}}export{n as t};
