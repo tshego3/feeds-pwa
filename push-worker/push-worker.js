@@ -71,7 +71,7 @@ const FEED_STATE_KEY = 'state:feeds';
 const MAX_SUMMARY_CHARS = 600;
 // Top news sources per Telegram chat, fetched on every run outside the
 // rotation, so they must stay few.
-const MAX_TOP_FEEDS = 8;
+const MAX_TOP_FEEDS = 10;
 
 // The production origin plus local dev servers (vite on any port).
 function isAllowedOrigin(origin) {

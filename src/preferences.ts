@@ -137,6 +137,7 @@ const TOP_FEEDS_KEY = 'feeds-top-feed-urls';
 export const DEFAULT_TOP_FEED_URLS: readonly string[] = [
   'https://feeds.feedburner.com/TheHackersNews',
   'https://www.kickoff.com/rss',
+  'https://www.espn.com/espn/rss/rpm/news/',
   'https://topauto.co.za/news/feed/',
   'https://www.carmag.co.za/news/feed/',
   'https://mybroadband.co.za/news/feed',
@@ -158,7 +159,11 @@ export function setTopFeedUrls(urls: readonly string[]): void {
 // Feeds promoted to top sources after installs may already have saved their
 // own list. Each entry is added once to a saved list, at the front; removing
 // it in Settings afterwards sticks.
-const TOP_FEED_ADDITIONS: readonly string[] = ['https://feeds.feedburner.com/TheHackersNews', 'https://www.kickoff.com/rss'];
+const TOP_FEED_ADDITIONS: readonly string[] = [
+  'https://feeds.feedburner.com/TheHackersNews',
+  'https://www.kickoff.com/rss',
+  'https://www.espn.com/espn/rss/rpm/news/',
+];
 const TOP_FEEDS_REVISION_KEY = 'feeds-top-feeds-revision';
 
 export function applyTopFeedAdditions(): void {
