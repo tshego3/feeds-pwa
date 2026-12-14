@@ -200,10 +200,7 @@ The Worker is the first tier tried for every feed fetch; a direct fetch is the f
 
 #### Step 6 — Rebuild and deploy the PWA
 
-```bash
-npm run build
-npx gh-pages -d dist
-```
+Push to `master`: the deploy workflow builds and publishes the app (see Deployment below).
 
 #### Step 7 — Confirm end-to-end
 
@@ -334,8 +331,8 @@ You should see one key (a hash of your device's push endpoint). From now on, whe
 
 #### Limits & cost
 
-- Free plan: 100,000 Worker requests/day and 1,000 KV writes/day — a personal feed reader uses a tiny fraction (cron runs 96×/day; KV writes only happen when a feed has something new).
-- Pushes carry no payload, so no push-message encryption keys are stored server-side; the KV record holds only the push endpoint, your feed URLs, and the last-seen article link per feed.
+- Free plan: 100,000 Worker requests/day and 1,000 KV writes/day. The cron runs 96×/day and writes at most one KV record per run (`state:feeds`, the newest article per feed, shared by every subscriber), so KV writes stay near 100 a day however many subscribers there are. A send that fails is not retried; that subscriber misses those articles.
+- Pushes carry no payload, so no push-message encryption keys are stored server-side; the KV record holds only the push endpoint and your feed URLs; the newest article per feed is kept once, for everyone, in `state:feeds`.
 
 ### Telegram Notifications Setup (optional)
 
@@ -372,7 +369,7 @@ curl -s "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 
 The Worker rejects webhook calls whose `X-Telegram-Bot-Api-Secret-Token` header does not match the secret.
 
-**Privacy note:** a linked record holds your Telegram chat ID, your feed URLs and the last-seen link per feed. Web Push records hold no personal identifier.
+**Privacy note:** a linked record holds your Telegram chat ID and your feed URLs. Web Push records hold no personal identifier.
 
 ### Book Catalog (`npm run catalog`)
 
@@ -440,12 +437,7 @@ npm run preview
 
 ## Deployment (GitHub Pages)
 
-```bash
-npm run build            # refreshes the book list if it is over a week old, then builds into dist/
-npx gh-pages -d dist     # publish dist/ to the gh-pages branch
-```
-
-In GitHub repo Settings > Pages, set source to the `gh-pages` branch. The custom domain survives deploys because `public/CNAME` is copied into `dist/` by every build; `gh-pages` replaces the whole branch, so a domain set only in Settings is lost on the next deploy. Run `npm run build` first so `gh-pages` publishes the current build. If the build refreshed `public/learning/books.json`, commit it with your changes.
+Pushing to `master` deploys the app: the GitHub Actions workflow in [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) runs lint and tests, builds into `dist/` (refreshing the book list when it is over a week old), and publishes to GitHub Pages. One-time setup: repo **Settings > Pages > Source: GitHub Actions**. The custom domain set there stays, and `public/CNAME` ships in every build too. `dist/` is git-ignored and never committed. To deploy without a code change, run the workflow from the Actions tab (**Run workflow**).
 
 After deploying:
 

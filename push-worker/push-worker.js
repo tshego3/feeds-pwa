@@ -29,7 +29,7 @@ const ALLOWED_ORIGINS = ['https://tshego3.github.io', 'https://feeds.eoifilms.co
 // Must stay >= MAX_FEEDS in src/notifications/push.ts (the default seed list
 // alone is 45 feeds).
 const MAX_FEEDS_PER_SUB = 200;
-// tg:<hash> holds the feed list and lastSeen; the client writes it.
+// tg:<hash> holds the feed list; the client writes it.
 // tglink:<hash> holds the chat ID; only the webhook writes it. Keeping them
 // apart means a client re-sync that reads a stale record (KV reads can lag by
 // about 60s) can never undo a link.
@@ -39,7 +39,7 @@ const LINK_PREFIX = 'tglink:';
 const PENDING_LINK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // Telegram /start parameters allow 1-64 chars of [A-Za-z0-9_-].
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,64}$/;
-// Items read from each feed per run; new articles are those above lastSeen.
+// Items read from each feed per run; new articles are those above the last-seen one.
 const MAX_ITEMS_PARSED = 10;
 const MAX_ARTICLES_PER_FEED = 5;
 const MAX_MESSAGES_PER_CHAT = 10;
@@ -55,6 +55,10 @@ const DEFAULT_FEEDS_PER_RUN = 20;
 // would throw, so a run with the binding fetches at most this many.
 const MAX_PROXIED_FEEDS_PER_RUN = 31;
 const CRON_INTERVAL_MS = 15 * 60 * 1000;
+// Newest item key per feed, shared by every subscriber. One KV write per run
+// at most, instead of one per subscriber with news: the free plan allows
+// 1,000 KV writes a day, which per-subscriber state used up.
+const FEED_STATE_KEY = 'state:feeds';
 const MAX_SUMMARY_CHARS = 600;
 
 // The production origin plus local dev servers (vite on any port).
@@ -125,14 +129,9 @@ async function handleSubscribe(body, env, cors) {
     return new Response('Invalid subscription payload', { status: 400, headers: cors });
   }
 
-  const key = await endpointKey(sub.endpoint);
-  // Preserve lastSeen across feed-list re-syncs so re-subscribing doesn't
-  // reset dedup state and trigger a burst of pushes.
-  const existing = await env.SUBS.get(key, 'json');
-  await env.SUBS.put(
-    key,
-    JSON.stringify({ subscription: sub, feeds, lastSeen: existing?.lastSeen ?? {} }),
-  );
+  // Dedup state is per feed (FEED_STATE_KEY), so a re-sync only replaces the
+  // subscription and feed list.
+  await env.SUBS.put(await endpointKey(sub.endpoint), JSON.stringify({ subscription: sub, feeds }));
   return jsonResponse({ ok: true }, cors);
 }
 
@@ -173,9 +172,8 @@ async function handleTelegramSubscribe(body, env, cors) {
     return new Response('Invalid payload', { status: 400, headers: cors });
   }
   const hash = await endpointKey(token);
-  const existing = await env.SUBS.get(`${TELEGRAM_PREFIX}${hash}`, 'json');
   // syncedAt lets the cron expire records that were never linked.
-  const record = { feeds, lastSeen: existing?.lastSeen ?? {}, syncedAt: Date.now() };
+  const record = { feeds, syncedAt: Date.now() };
   await env.SUBS.put(`${TELEGRAM_PREFIX}${hash}`, JSON.stringify(record));
   const linked = (await env.SUBS.get(`${LINK_PREFIX}${hash}`)) !== null;
   return jsonResponse({ linked, linkUrl: `https://t.me/${env.TELEGRAM_BOT_USERNAME}?start=${token}` }, cors);
@@ -280,7 +278,7 @@ async function callTelegram(method, payload, env, budget) {
 // --- Cron: detect new articles and push ---
 
 async function checkFeedsAndPush(env, scheduledTime) {
-  const names = await listAllKeys(env);
+  const names = (await listAllKeys(env)).filter((n) => n !== FEED_STATE_KEY);
   if (names.length === 0) return;
   const budget = newRunBudget(env);
 
@@ -299,17 +297,27 @@ async function checkFeedsAndPush(env, scheduledTime) {
     }),
   );
 
+  // No shared state yet (first run after the move from per-subscriber
+  // lastSeen): start from the records' old lastSeen, so articles published
+  // since the last run are still sent instead of being baselined away.
+  const state = (await env.SUBS.get(FEED_STATE_KEY, 'json')) ?? legacyFeedState(records);
+  const { fresh, changed } = advanceFeedState(feedsByUrl, state, new Set(allFeeds));
+  // Saved before sending: a run cut short part-way (CPU or subrequest limit)
+  // must not leave the old state behind and resend to everyone already done.
+  if (changed) await env.SUBS.put(FEED_STATE_KEY, JSON.stringify(state));
+
   // Telegram first: its messages carry the articles, while a Web Push only
   // wakes the app. Then random order, so when the budget runs out the same
   // subscribers do not always come last.
   const ordered = [...records.filter((r) => r.chatId !== null), ...shuffle(records.filter((r) => r.chatId === null))];
   for (const sub of ordered) {
-    await notifySubscriber(sub, feedsByUrl, env, budget);
+    await notifySubscriber(sub, fresh, env, budget);
   }
 
   // One line per run in `wrangler tail` and Workers logs.
   console.log(JSON.stringify({
     feeds: `${feedsByUrl.size}/${feeds.length} ok (of ${allFeeds.length})`,
+    fresh: fresh.size,
     subscribers: records.length,
     telegram: budget.telegram,
     pushes: budget.pushes,
@@ -318,6 +326,40 @@ async function checkFeedsAndPush(env, scheduledTime) {
     budgetLeft: budget.left,
     placement: budget.placement ?? null,
   }));
+}
+
+// url -> item key from the lastSeen maps older records still carry.
+function legacyFeedState(records) {
+  const state = {};
+  for (const { record } of records) {
+    for (const [url, key] of Object.entries(record.lastSeen ?? {})) {
+      if (typeof key === 'string') state[url] ??= key;
+    }
+  }
+  return state;
+}
+
+// Compares each fetched feed with the shared state and moves the state on.
+// A feed seen for the first time is baselined without notifying, so nobody
+// gets articles that were already there. Drops state for feeds no subscriber
+// follows any more. Returns url -> new articles, and whether state changed.
+function advanceFeedState(feedsByUrl, state, followed) {
+  const fresh = new Map();
+  let changed = false;
+  for (const url of Object.keys(state)) {
+    if (!followed.has(url)) {
+      delete state[url];
+      changed = true;
+    }
+  }
+  for (const [url, feed] of feedsByUrl) {
+    const latest = feed.items[0].key;
+    if (state[url] === latest) continue;
+    if (state[url] !== undefined) fresh.set(url, { url, feed, fresh: newItemsSince(feed.items, state[url]) });
+    state[url] = latest;
+    changed = true;
+  }
+  return { fresh, changed };
 }
 
 // Reddit refuses feed readers (429/403/empty feeds), so its feeds would only
@@ -413,46 +455,16 @@ function spend(budget) {
   return true;
 }
 
-async function notifySubscriber({ key, record, chatId }, feedsByUrl, env, budget) {
-  let baselined = false;
-  const lastSeen = record.lastSeen ?? {};
-  const pending = [];
-
-  for (const url of record.feeds) {
-    const feed = feedsByUrl.get(url);
-    if (!feed) continue;
-    if (lastSeen[url] === undefined) {
-      // First sighting: baseline without pushing, so subscribing doesn't
-      // immediately notify about articles the user has already seen.
-      lastSeen[url] = feed.items[0].key;
-      baselined = true;
-    } else if (lastSeen[url] !== feed.items[0].key) {
-      pending.push({ url, feed, fresh: newItemsSince(feed.items, lastSeen[url]) });
-    }
-  }
-
-  let delivered = {};
-  if (pending.length > 0) {
-    const result = chatId !== null
-      ? await deliverTelegram(chatId, pending, env, budget)
-      : await deliverPush(record.subscription, pending, env, budget);
-    if (result.gone) {
-      await removeSubscriber(key, env);
-      return;
-    }
-    delivered = result.delivered;
-  }
-
-  // Only advance lastSeen for what was sent: a transient failure retries on
-  // the next cron tick instead of silently dropping articles.
-  Object.assign(lastSeen, delivered);
-  if (baselined || Object.keys(delivered).length > 0) {
-    // Re-read first: an unsubscribe, /stop or feed-list change made during
-    // this run must not be overwritten by the copy read at its start.
-    const current = await env.SUBS.get(key, 'json');
-    if (!current || (chatId !== null && !(await env.SUBS.get(linkKeyFor(key))))) return;
-    await env.SUBS.put(key, JSON.stringify({ ...current, lastSeen }));
-  }
+// Sends this run's new articles from the subscriber's feeds. The shared state
+// has already moved on, so a failed send is not retried: the subscriber
+// misses those articles, which keeps KV writes to one per run.
+async function notifySubscriber({ key, record, chatId }, fresh, env, budget) {
+  const pending = record.feeds.map((url) => fresh.get(url)).filter(Boolean);
+  if (pending.length === 0) return;
+  const gone = chatId !== null
+    ? await deliverTelegram(chatId, pending, env, budget)
+    : await deliverPush(record.subscription, env, budget);
+  if (gone) await removeSubscriber(key, env);
 }
 
 function linkKeyFor(key) {
@@ -476,42 +488,30 @@ function isOk(status) {
   return status >= 200 && status < 300;
 }
 
-async function deliverPush(subscription, pending, env, budget) {
+// Returns true when the subscription is gone (404/410).
+async function deliverPush(subscription, env, budget) {
   const status = spend(budget) ? await sendPush(subscription, env, budget) : 0;
   if (status) budget.pushes.push(status);
-  // 404/410: the push subscription is gone.
-  if (status === 404 || status === 410) return { gone: true, delivered: {} };
-  return { gone: false, delivered: isOk(status) ? latestKeys(pending) : {} };
+  return status === 404 || status === 410;
 }
 
-// url -> newest item key, for feeds whose new articles were all handled.
-function latestKeys(pending) {
-  return Object.fromEntries(pending.map((p) => [p.url, p.feed.items[0].key]));
-}
-
-// One message per article, oldest first, so the chat reads in order.
+// One message per article, oldest first, so the chat reads in order. Returns
+// true when the user has blocked the bot (403).
 async function deliverTelegram(chatId, pending, env, budget) {
   const articles = pending.flatMap(({ url, feed, fresh }) =>
     [...fresh].reverse().map((item) => ({ url, feedTitle: feed.title, item })),
   );
   const shown = articles.slice(0, MAX_MESSAGES_PER_CHAT);
-  // url -> key of the newest article sent so far, so a failure part-way
-  // through a feed resumes after it instead of resending what already went out.
-  const sent = {};
   for (const article of shown) {
     const status = await sendArticle(chatId, article, env, budget);
-    // 403: the user blocked the bot.
-    if (status === 403) return { gone: true, delivered: {} };
-    // 400 means Telegram rejects this article for good; skip it instead of
-    // retrying it every run.
-    if (!isOk(status) && status !== 400) return { gone: false, delivered: sent };
-    sent[article.url] = article.item.key;
+    if (status === 403) return true;
+    // 400: Telegram rejects this one article for good; carry on. Anything else
+    // (budget spent, network, 429): stop for this run.
+    if (!isOk(status) && status !== 400) return false;
   }
   const more = articles.length - shown.length;
-  // Best effort: the skipped articles count as handled even if this note
-  // does not fit in the budget.
   if (more > 0) await sendTelegram(chatId, `+${more} more new articles. Open feeds to see them.`, env, budget);
-  return { gone: false, delivered: latestKeys(pending) };
+  return false;
 }
 
 // Mirrors the app's article page: feed and date, headline, hero image,
@@ -614,7 +614,7 @@ function parseFeed(xml) {
 
 function parseItem(block) {
   // RSS <link>...</link>, else Atom <link href="...">. The raw value is the
-  // dedup key, unchanged from earlier versions so stored lastSeen stays valid.
+  // dedup key, unchanged from earlier versions so the stored feed state stays valid.
   const raw = /<link>([\s\S]*?)<\/link>/i.exec(block)?.[1] ?? /<link[^>]*href=["']([^"']+)["']/i.exec(block)?.[1];
   if (!raw?.trim()) return null;
   // The article URL prefers Atom's rel="alternate" link, as the app's parser

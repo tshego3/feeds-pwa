@@ -296,8 +296,8 @@ Refer to `docs/design-system.md` for the full Monolithic Clarity design specific
 
 1. Set `base: '/feeds-pwa/'` in `vite.config.ts`.
 2. Build output is a static folder (`dist/`) deployed to GitHub Pages.
-3. Deploy with `npx gh-pages -d dist`.
-4. In GitHub repo Settings > Pages, set source to the `gh-pages` branch.
+3. Deploy by pushing to `master`: `.github/workflows/deploy.yml` builds and publishes to GitHub Pages.
+4. In GitHub repo Settings > Pages, set source to "GitHub Actions".
 5. Ensure `public/` assets (manifest.webmanifest, icons, robots.txt) are correctly copied to build output.
 6. Verify PWA install prompt works on the deployed URL over HTTPS.
 7. Never include source maps in production deployments unless explicitly required for debugging.

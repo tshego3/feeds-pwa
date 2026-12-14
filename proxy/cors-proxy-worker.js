@@ -53,7 +53,7 @@ export default {
       return new Response('Forbidden', { status: 403 });
     }
 
-    const upstream = await fetch(target.toString(), {
+    const upstream = isDevTopList(target) ? await fetchDevTopFeed(target) : await fetch(target.toString(), {
       redirect: 'follow',
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; feeds-pwa RSS reader)',
@@ -85,4 +85,56 @@ function secretMatches(given, expected) {
   const a = new TextEncoder().encode(given);
   const b = new TextEncoder().encode(expected);
   return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
+}
+
+// --- DEV Community top articles ---
+// DEV's RSS lists every new post (hundreds a day). Its public API ranks the
+// top posts of the last N days, so a feed URL of
+// https://dev.to/api/articles?top=7 is answered as RSS built from that list.
+// Items are sorted newest first, so new top posts read as new. When the
+// ranking reshuffles and the newest post drops out of the list, the push
+// worker can send one older post (the new first item) that run.
+
+function isDevTopList(target) {
+  return target.hostname === 'dev.to' && target.pathname === '/api/articles' && target.searchParams.has('top');
+}
+
+async function fetchDevTopFeed(target) {
+  try {
+    const res = await fetch(target.toString(), {
+      headers: { 'User-Agent': 'feeds-pwa RSS reader', Accept: 'application/json' },
+      cf: { cacheTtl: 900, cacheEverything: true },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return new Response(`DEV API error ${res.status}`, { status: 502 });
+    const articles = await res.json();
+    return new Response(devArticlesToRss(Array.isArray(articles) ? articles : []), {
+      headers: { 'Content-Type': 'application/rss+xml; charset=utf-8' },
+    });
+  } catch {
+    return new Response('DEV API unavailable', { status: 502 });
+  }
+}
+
+function devArticlesToRss(articles) {
+  const items = [...articles]
+    .filter((a) => typeof a?.url === 'string' && a.url.startsWith('https://'))
+    .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))
+    .map((a) => {
+      const image = typeof a.cover_image === 'string' && a.cover_image.startsWith('https://') ? `<media:thumbnail url="${xml(a.cover_image)}"/>` : '';
+      return `<item><title>${xml(a.title ?? '')}</title><link>${xml(a.url)}</link><guid isPermaLink="true">${xml(a.url)}</guid><pubDate>${new Date(a.published_at).toUTCString()}</pubDate><description>${xml(a.description ?? '')}</description>${image}</item>`;
+    })
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>DEV Community: top this week</title><link>https://dev.to/top/week</link><description>Top DEV posts of the last 7 days</description>${items}</channel></rss>`;
+}
+
+// XML-escaped text with the control characters XML 1.0 forbids removed.
+function xml(text) {
+  return String(text)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }

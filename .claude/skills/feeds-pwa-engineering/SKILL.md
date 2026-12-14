@@ -103,7 +103,7 @@ Components (React/Mantine) --reads--> Hooks/State --calls--> Services (src/feed/
 
 ## Deployment (GitHub Pages)
 
-1. `base: './'` in `vite.config.ts`; build to `dist/`; deploy with `npx gh-pages -d dist` (source: `gh-pages` branch). `public/CNAME` (feeds.eoifilms.co.za) ships in every build; without it each deploy drops the custom domain.
+1. `base: './'` in `vite.config.ts`; build to `dist/` (git-ignored: never commit it). Pushing to `master` deploys: `.github/workflows/deploy.yml` lints, tests, builds and publishes to GitHub Pages (Settings > Pages > Source: GitHub Actions). `public/CNAME` (feeds.eoifilms.co.za) ships in every build.
 2. Verify PWA install prompt on the deployed HTTPS URL. No source maps in production unless explicitly required.
 
 ## Adding a New Feature (Checklist)

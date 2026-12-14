@@ -1,5 +1,6 @@
 node_modules
-# dist
+# Build output: deployed with gh-pages, never committed.
+dist
 *.local
 .env
 .env.*

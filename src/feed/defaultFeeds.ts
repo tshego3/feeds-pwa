@@ -31,6 +31,18 @@ const RETIRED_BY_REVISION: readonly (readonly string[])[] = [
   // Revision 2: Hacker News refuses requests from Cloudflare (HTTP 419), so
   // the default moved to hnrss.org (seed id 47).
   ['https://news.ycombinator.com/rss'],
+  // Revision 3 (2026-12-14): redundant or stale feeds, Hacker News dropped in
+  // favour of The Hackers News, and DEV's all-posts feed (hundreds a day)
+  // replaced by its top posts of the week (seed id 48).
+  [
+    'https://hnrss.org/frontpage',
+    'https://www.stationx.net/blog/feed/',
+    'https://www.syncfusion.com/blogs/category/c-sharp/feed',
+    'https://9iceentertainment.com/category/news/feed/',
+    'https://sitepoint.com/sitepoint.rss',
+    'https://www.sabcnews.com/sabcnews/category/south-africa/feed/',
+    'https://dev.to/feed',
+  ],
 ];
 export const RETIRED_DEFAULT_FEEDS: readonly string[] = RETIRED_BY_REVISION.flat();
 const RETIRED_REVISION = RETIRED_BY_REVISION.length;
@@ -45,7 +57,7 @@ export interface MovedDefaultFeed {
   readonly newUrl: string;
 }
 export const MOVED_DEFAULT_FEEDS: readonly MovedDefaultFeed[] = [
-  { oldId: 46, oldUrl: 'https://news.ycombinator.com/rss', newUrl: 'https://hnrss.org/frontpage' },
+  { oldId: 25, oldUrl: 'https://dev.to/feed', newUrl: 'https://dev.to/api/articles?top=7&per_page=15' },
 ];
 
 // The default feed list (public/feeds.json) seeds an empty install. Feeds
