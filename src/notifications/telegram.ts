@@ -5,6 +5,7 @@
 import type { TelegramLinkStatus } from '../types';
 import { fetchWithTimeout } from '../feed/proxy';
 import { MAX_FEEDS, PUSH_WORKER_URL, REQUEST_TIMEOUT_MS } from './push';
+import { getTopFeedUrls } from '../preferences';
 
 const TOKEN_KEY = 'feeds-telegram-token';
 
@@ -25,7 +26,10 @@ export async function syncTelegram(feedUrls: readonly string[]): Promise<Telegra
   const token = localStorage.getItem(TOKEN_KEY);
   if (token === null) return null;
   try {
-    const res = await postToWorker('/telegram/subscribe', { token, feeds: feedUrls.slice(0, MAX_FEEDS) });
+    const feeds = feedUrls.slice(0, MAX_FEEDS);
+    // Top news sources: the worker checks them every run and sends them first.
+    const top = getTopFeedUrls().filter((url) => feeds.includes(url));
+    const res = await postToWorker('/telegram/subscribe', { token, feeds, top });
     if (!res.ok) return null;
     const data: unknown = await res.json();
     return isLinkStatus(data) ? data : null;

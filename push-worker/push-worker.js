@@ -37,6 +37,9 @@ const TELEGRAM_PREFIX = 'tg:';
 const LINK_PREFIX = 'tglink:';
 // The cron deletes an unlinked record this long after its last sync.
 const PENDING_LINK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// An unchanged Telegram record is rewritten (to refresh syncedAt) at most
+// this often, well inside PENDING_LINK_MAX_AGE_MS.
+const RESYNC_AFTER_MS = 60 * 60 * 1000;
 // Telegram /start parameters allow 1-64 chars of [A-Za-z0-9_-].
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,64}$/;
 // Items read from each feed per run; new articles are those above the last-seen one.
@@ -50,16 +53,25 @@ const DEFAULT_SUBREQUEST_LIMIT = 50;
 // spends its whole budget on fetches and always has room to send. Set the
 // FEEDS_PER_RUN var to change it (a paid plan can fetch every feed each run).
 const DEFAULT_FEEDS_PER_RUN = 20;
-// Cloudflare allows 32 Worker invocations per request, this run included, and
-// each feed fetched through the PROXY service binding is one. Feeds past that
-// would throw, so a run with the binding fetches at most this many.
-const MAX_PROXIED_FEEDS_PER_RUN = 31;
+// Feeds are fetched in one call to the FeedFetcher Durable Object, which
+// makes one subrequest per feed plus one location check; stay under its
+// 50-subrequest limit on the free plan.
+const MAX_FETCHER_FEEDS = 45;
+// The Durable Object is created with this location hint and stays there:
+// several South African feeds (MyBroadband, BusinessTech, Daily Investor)
+// refuse requests from Cloudflare data centres outside Africa, and cron runs
+// execute anywhere.
+const FETCHER_NAME = 'feeds-fetcher-afr';
+const FETCHER_LOCATION = 'afr';
 const CRON_INTERVAL_MS = 15 * 60 * 1000;
 // Newest item key per feed, shared by every subscriber. One KV write per run
 // at most, instead of one per subscriber with news: the free plan allows
 // 1,000 KV writes a day, which per-subscriber state used up.
 const FEED_STATE_KEY = 'state:feeds';
 const MAX_SUMMARY_CHARS = 600;
+// Top news sources per Telegram chat, fetched on every run outside the
+// rotation, so they must stay few.
+const MAX_TOP_FEEDS = 8;
 
 // The production origin plus local dev servers (vite on any port).
 function isAllowedOrigin(origin) {
@@ -172,10 +184,25 @@ async function handleTelegramSubscribe(body, env, cors) {
     return new Response('Invalid payload', { status: 400, headers: cors });
   }
   const hash = await endpointKey(token);
+  // Top news sources: checked every run and sent first. Only feeds the chat
+  // follows count, and at most MAX_TOP_FEEDS of them.
+  const top = Array.isArray(body.top) ? body.top.filter((u) => feeds.includes(u)).slice(0, MAX_TOP_FEEDS) : [];
   // syncedAt lets the cron expire records that were never linked.
-  const record = { feeds, syncedAt: Date.now() };
-  await env.SUBS.put(`${TELEGRAM_PREFIX}${hash}`, JSON.stringify(record));
-  const linked = (await env.SUBS.get(`${LINK_PREFIX}${hash}`)) !== null;
+  const record = { feeds, top, syncedAt: Date.now() };
+  // The app polls this endpoint every few seconds while linking: write only
+  // when the lists changed or syncedAt is getting old, so polling does not
+  // use up the free plan's 1,000 KV writes a day.
+  const key = `${TELEGRAM_PREFIX}${hash}`;
+  const stored = await env.SUBS.get(key, 'json');
+  const unchanged =
+    stored &&
+    JSON.stringify(stored.feeds) === JSON.stringify(feeds) &&
+    JSON.stringify(stored.top ?? []) === JSON.stringify(top) &&
+    Date.now() - (stored.syncedAt ?? 0) < RESYNC_AFTER_MS;
+  if (!unchanged) await env.SUBS.put(key, JSON.stringify(record));
+  // cacheTtl 30 (the KV minimum) so a fresh link shows up sooner while the
+  // app polls during linking.
+  const linked = (await env.SUBS.get(`${LINK_PREFIX}${hash}`, { cacheTtl: 30 })) !== null;
   return jsonResponse({ linked, linkUrl: `https://t.me/${env.TELEGRAM_BOT_USERNAME}?start=${token}` }, cors);
 }
 
@@ -229,7 +256,11 @@ async function linkChat(chatId, token, env) {
   // The other device's record has no link left, so the cron expires it.
   await deleteChatLinks(chatId, env);
   await env.SUBS.put(`${LINK_PREFIX}${hash}`, String(chatId));
-  return sendTelegram(chatId, 'Linked. New articles from your feeds arrive here. Send /stop to turn this off.', env);
+  return sendTelegram(
+    chatId,
+    'Linked. Go back to the feeds app: it shows Connected within a minute, no need to restart it. New articles from your feeds arrive here as they are published. Send /stop to turn this off.',
+    env,
+  );
 }
 
 async function deleteChatLinks(chatId, env) {
@@ -287,21 +318,25 @@ async function checkFeedsAndPush(env, scheduledTime) {
 
   const allFeeds = [...new Set(records.flatMap((r) => r.record.feeds))].filter((u) => !isWebOnlyFeed(u)).sort();
   const configuredPerRun = Number(env.FEEDS_PER_RUN) || DEFAULT_FEEDS_PER_RUN;
-  const perRun = env.PROXY ? Math.min(configuredPerRun, MAX_PROXIED_FEEDS_PER_RUN) : configuredPerRun;
-  const feeds = feedsForRun(allFeeds, perRun, scheduledTime).slice(0, budget.left);
-  const feedsByUrl = new Map();
-  await Promise.all(
-    feeds.map(async (url) => {
-      const feed = spend(budget) ? await fetchFeed(url, budget, env) : null;
-      if (feed && feed.items.length > 0) feedsByUrl.set(url, feed);
-    }),
-  );
+  const perRun = env.FETCHER ? Math.min(configuredPerRun, MAX_FETCHER_FEEDS) : configuredPerRun;
+  // Top news sources are checked every run; the rest rotate in what is left.
+  const followed = new Set(allFeeds);
+  // At most half the run goes to top sources, so the rotation keeps moving
+  // even when many chats pick different top sources, and the total stays
+  // within perRun (and so within MAX_FETCHER_FEEDS).
+  const priority = [...new Set(records.flatMap((r) => r.record.top ?? []))]
+    .filter((u) => followed.has(u))
+    .slice(0, Math.floor(perRun / 2));
+  const rest = allFeeds.filter((u) => !priority.includes(u));
+  const rotation = feedsForRun(rest, perRun - priority.length, scheduledTime);
+  const feeds = [...priority, ...rotation];
+  const feedsByUrl = await fetchFeeds(feeds, budget, env);
 
   // No shared state yet (first run after the move from per-subscriber
   // lastSeen): start from the records' old lastSeen, so articles published
   // since the last run are still sent instead of being baselined away.
   const state = (await env.SUBS.get(FEED_STATE_KEY, 'json')) ?? legacyFeedState(records);
-  const { fresh, changed } = advanceFeedState(feedsByUrl, state, new Set(allFeeds));
+  const { fresh, changed } = advanceFeedState(feedsByUrl, state, followed);
   // Saved before sending: a run cut short part-way (CPU or subrequest limit)
   // must not leave the old state behind and resend to everyone already done.
   if (changed) await env.SUBS.put(FEED_STATE_KEY, JSON.stringify(state));
@@ -324,7 +359,7 @@ async function checkFeedsAndPush(env, scheduledTime) {
     failures: budget.failures.slice(0, 8),
     hitLimit: budget.hitLimit,
     budgetLeft: budget.left,
-    placement: budget.placement ?? null,
+    fetchedFrom: budget.fetchedFrom ?? null,
   }));
 }
 
@@ -362,11 +397,12 @@ function advanceFeedState(feedsByUrl, state, followed) {
   return { fresh, changed };
 }
 
-// Reddit refuses feed readers (429/403/empty feeds), so its feeds would only
-// waste a subrequest each run. Mirrors src/feed/webOnlyFeeds.ts.
+// Sources that are links, not feeds (Reddit, LCS Issue search, the Dynamics
+// 365 Community): fetching them would only fail. Mirrors
+// src/feed/webOnlyFeeds.ts.
 function isWebOnlyFeed(url) {
   try {
-    return /(^|\.)reddit\.com$/.test(new URL(url).hostname);
+    return /(^|\.)reddit\.com$|^fix\.lcs\.dynamics\.com$|^community\.dynamics\.com$/.test(new URL(url).hostname);
   } catch {
     return false;
   }
@@ -376,7 +412,7 @@ function newRunBudget(env) {
   return {
     left: Number(env.SUBREQUEST_LIMIT) || DEFAULT_SUBREQUEST_LIMIT,
     hitLimit: false,
-    placement: null,
+    fetchedFrom: null,
     telegram: [],
     pushes: [],
     failures: [],
@@ -462,7 +498,7 @@ async function notifySubscriber({ key, record, chatId }, fresh, env, budget) {
   const pending = record.feeds.map((url) => fresh.get(url)).filter(Boolean);
   if (pending.length === 0) return;
   const gone = chatId !== null
-    ? await deliverTelegram(chatId, pending, env, budget)
+    ? await deliverTelegram(chatId, topFirst(pending, record.top), env, budget)
     : await deliverPush(record.subscription, env, budget);
   if (gone) await removeSubscriber(key, env);
 }
@@ -488,6 +524,13 @@ function isOk(status) {
   return status >= 200 && status < 300;
 }
 
+// Top news sources first, so the per-chat message cap never pushes their
+// articles into the "+N more" note.
+function topFirst(pending, top = []) {
+  const rank = (p) => (top.includes(p.url) ? 0 : 1);
+  return [...pending].sort((a, b) => rank(a) - rank(b));
+}
+
 // Returns true when the subscription is gone (404/410).
 async function deliverPush(subscription, env, budget) {
   const status = spend(budget) ? await sendPush(subscription, env, budget) : 0;
@@ -495,8 +538,8 @@ async function deliverPush(subscription, env, budget) {
   return status === 404 || status === 410;
 }
 
-// One message per article, oldest first, so the chat reads in order. Returns
-// true when the user has blocked the bot (403).
+// One message per article, oldest first within each feed, top news sources
+// first. Returns true when the user has blocked the bot (403).
 async function deliverTelegram(chatId, pending, env, budget) {
   const articles = pending.flatMap(({ url, feed, fresh }) =>
     [...fresh].reverse().map((item) => ({ url, feedTitle: feed.title, item })),
@@ -564,41 +607,138 @@ function escapeHtml(text) {
 
 // --- Feed parsing (regex only: Workers have no DOMParser) ---
 
-async function fetchFeed(feedUrl, budget, env) {
-  try {
-    const res = await requestFeed(feedUrl, env);
-    budget.placement ??= res.headers.get('X-Placement');
-    if (!res.ok) {
-      budget.failures.push(`${hostOf(feedUrl)}: HTTP ${res.status}`);
-      return null;
+// All of this run's feeds: through the FeedFetcher Durable Object in Africa
+// when it is bound (one subrequest for the whole batch), or fetched here
+// directly otherwise, e.g. in local tests. Returns url -> parsed feed.
+async function fetchFeeds(urls, budget, env) {
+  const feedsByUrl = new Map();
+  if (env.FETCHER) {
+    if (!spend(budget)) return feedsByUrl;
+    try {
+      const stub = env.FETCHER.get(env.FETCHER.idFromName(FETCHER_NAME), { locationHint: FETCHER_LOCATION });
+      const res = await stub.fetch('https://fetcher/feeds', { method: 'POST', body: JSON.stringify({ urls }) });
+      const { colo, results } = await res.json();
+      budget.fetchedFrom = colo;
+      // The Durable Object's subrequest limit is its own, so hitting it there
+      // must not end this run's sending.
+      for (const url of urls) collectResult(url, results?.[url], feedsByUrl, budget, false);
+    } catch (err) {
+      noteFailure(budget, err);
     }
+    return feedsByUrl;
+  }
+  const local = urls.slice(0, budget.left);
+  await Promise.all(
+    local.map(async (url) => {
+      const result = spend(budget) ? await fetchAndParse(url) : { error: 'budget spent' };
+      collectResult(url, result, feedsByUrl, budget, true);
+    }),
+  );
+  return feedsByUrl;
+}
+
+// sharesBudget: the fetch used this run's own subrequests, so Cloudflare's
+// subrequest-limit error means this run has none left for sending either.
+function collectResult(url, result, feedsByUrl, budget, sharesBudget) {
+  if (result?.feed?.items?.length > 0) {
+    feedsByUrl.set(url, result.feed);
+    return;
+  }
+  const reason = result?.error ?? 'no items parsed';
+  if (sharesBudget && /too many subrequests/i.test(reason)) noteFailure(budget, new Error(reason), url);
+  else budget.failures.push(`${hostOf(url)}: ${reason}`);
+}
+
+// One feed: { feed } on success, { error } otherwise. Never throws.
+async function fetchAndParse(feedUrl) {
+  try {
+    if (isDevTopList(feedUrl)) return await fetchDevTopFeed(feedUrl);
+    const res = await fetch(feedUrl, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; feeds-pwa RSS reader)',
+        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+      },
+      cf: { cacheTtl: 300, cacheEverything: true },
+    });
+    if (!res.ok) return { error: `HTTP ${res.status}` };
     const feed = parseFeed(await res.text());
-    if (feed.items.length === 0) budget.failures.push(`${hostOf(feedUrl)}: no items parsed`);
-    return feed;
+    return feed.items.length > 0 ? { feed } : { error: 'no items parsed' };
   } catch (err) {
-    noteFailure(budget, err, feedUrl);
-    return null;
+    return { error: String(err?.message ?? err).slice(0, 120) };
   }
 }
 
-// Through the feeds-proxy service binding when it is configured (it runs near
-// South Africa); a direct fetch otherwise, e.g. in local tests.
-function requestFeed(feedUrl, env) {
-  if (env.PROXY) {
-    // Service-binding calls carry no Origin; the shared secret is how the
-    // proxy tells them apart from strangers.
-    return env.PROXY.fetch(`https://feeds-proxy/?url=${encodeURIComponent(feedUrl)}`, {
-      headers: { 'X-Proxy-Key': env.PROXY_SECRET ?? '' },
-    });
+// DEV Community top articles (https://dev.to/api/articles?top=7) are JSON,
+// not RSS. The feeds-proxy worker used to turn them into RSS for this worker;
+// the same RSS is built here (mirrors proxy/cors-proxy-worker.js), so item
+// keys match the feed state saved while feeds went through the proxy.
+function isDevTopList(feedUrl) {
+  try {
+    const url = new URL(feedUrl);
+    return url.hostname === 'dev.to' && url.pathname === '/api/articles' && url.searchParams.has('top');
+  } catch {
+    return false;
   }
-  return fetch(feedUrl, {
-    redirect: 'follow',
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; feeds-pwa RSS reader)',
-      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
-    },
-    cf: { cacheTtl: 300, cacheEverything: true },
+}
+
+async function fetchDevTopFeed(feedUrl) {
+  const res = await fetch(feedUrl, {
+    headers: { 'User-Agent': 'feeds-pwa RSS reader', Accept: 'application/json' },
+    cf: { cacheTtl: 900, cacheEverything: true },
   });
+  if (!res.ok) return { error: `DEV API HTTP ${res.status}` };
+  const articles = await res.json();
+  const feed = parseFeed(devArticlesToRss(Array.isArray(articles) ? articles : []));
+  return feed.items.length > 0 ? { feed } : { error: 'no items parsed' };
+}
+
+function devArticlesToRss(articles) {
+  const items = [...articles]
+    .filter((a) => typeof a?.url === 'string' && a.url.startsWith('https://'))
+    .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))
+    .map((a) => {
+      const image = typeof a.cover_image === 'string' && a.cover_image.startsWith('https://') ? `<media:thumbnail url="${xmlEscape(a.cover_image)}"/>` : '';
+      return `<item><title>${xmlEscape(a.title ?? '')}</title><link>${xmlEscape(a.url)}</link><guid isPermaLink="true">${xmlEscape(a.url)}</guid><pubDate>${new Date(a.published_at).toUTCString()}</pubDate><description>${xmlEscape(a.description ?? '')}</description>${image}</item>`;
+    })
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>DEV Community: top this week</title><link>https://dev.to/top/week</link><description>Top DEV posts of the last 7 days</description>${items}</channel></rss>`;
+}
+
+// XML-escaped text with the control characters XML 1.0 forbids removed.
+function xmlEscape(text) {
+  return String(text)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Durable Object that fetches and parses a batch of feeds. Created with a
+// location hint for Africa (FETCHER_LOCATION) and pinned there, so its
+// requests come from an African data centre. It keeps no state.
+export class FeedFetcher {
+  async fetch(request) {
+    const body = await request.json().catch(() => null);
+    const urls = Array.isArray(body?.urls) ? body.urls.filter((u) => typeof u === 'string').slice(0, MAX_FETCHER_FEEDS) : [];
+    const [colo, results] = await Promise.all([
+      currentColo(),
+      Promise.all(urls.map(async (url) => [url, await fetchAndParse(url)])),
+    ]);
+    return Response.json({ colo, results: Object.fromEntries(results) });
+  }
+}
+
+// The Cloudflare data centre this code runs in (e.g. "JNB"), for the run log.
+async function currentColo() {
+  try {
+    const text = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text();
+    return /^colo=(\w+)$/m.exec(text)?.[1] ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }
 
 function parseFeed(xml) {

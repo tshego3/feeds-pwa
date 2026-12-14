@@ -1,6 +1,6 @@
 import type { RssFeedModel } from '../types';
 import { addSubscription, getAllSubscriptions, isDbEmpty, removeSubscription, seedSubscriptions } from '../db';
-import { getRetiredRevision, getSeedMaxId, setRetiredRevision, setSeedMaxId } from '../preferences';
+import { applyTopFeedAdditions, getRetiredRevision, getSeedMaxId, setRetiredRevision, setSeedMaxId } from '../preferences';
 import { fetchWithTimeout } from './proxy';
 
 // Startup waits on this fetch before showing the feed list, so a slow
@@ -75,6 +75,7 @@ export async function syncDefaultFeeds(): Promise<void> {
 }
 
 async function runSync(): Promise<void> {
+  applyTopFeedAdditions();
   const seed = await loadSeed();
   if (seed.length === 0) return;
   if (await isDbEmpty()) {

@@ -14,8 +14,7 @@ TELEGRAM_BOT_USERNAME = "feeds_eoifilms_bot"
 # SUBREQUEST_LIMIT = "1000"
 # Feeds checked per cron run, rotating through the whole list (default 20).
 # With 45 feeds every feed is checked every 45 minutes on the 15-minute cron.
-# At most 31 while the PROXY service binding below is set (Cloudflare allows
-# 32 Worker invocations per request).
+# At most 45 (the FeedFetcher Durable Object's subrequest limit).
 # FEEDS_PER_RUN = "20"
 
 [triggers]
@@ -25,11 +24,14 @@ crons = ["*/15 * * * *"]
 binding = "SUBS"
 id = "b098a272162843dfb4e89e3e17bb0154"
 
-# Feed fetches go through the feeds-proxy worker, which is placed near South
-# Africa (see proxy/wrangler.toml): cron runs execute anywhere, and some
-# South African sites refuse other regions.
-# The proxy only answers callers without an Origin header when they send its
-# PROXY_SECRET: set the same value on both workers (README, "Proxy secret").
-[[services]]
-binding = "PROXY"
-service = "feeds-proxy"
+# Feeds are fetched by the FeedFetcher Durable Object, created with a
+# location hint for Africa so its requests come from an African data centre:
+# several South African feeds refuse other regions, and cron runs execute
+# anywhere. SQLite-backed, which the free plan supports; it stores nothing.
+[[durable_objects.bindings]]
+name = "FETCHER"
+class_name = "FeedFetcher"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FeedFetcher"]

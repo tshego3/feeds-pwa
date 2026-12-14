@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { ActionIcon, Box, Text, UnstyledButton, Switch, TextInput, Button, Modal, SegmentedControl, MultiSelect } from '@mantine/core';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActionIcon, Box, Text, UnstyledButton, Switch, TextInput, Button, Loader, Modal, SegmentedControl, MultiSelect } from '@mantine/core';
 import {
   IconTrash,
   IconPlus,
@@ -18,6 +18,8 @@ import {
   IconStar,
   IconTarget,
   IconBooks,
+  IconCheck,
+  IconClock,
   type Icon,
 } from '@tabler/icons-react';
 import type { RssFeedModel, TelegramLinkStatus } from '../types';
@@ -471,74 +473,159 @@ type TelegramState = 'off' | 'loading' | 'ready' | 'unavailable';
 
 // feeds is null until the subscription list has loaded, so an empty list
 // always means the user has no feeds.
+// While the chat is not linked yet, check every POLL_MS (only while the page
+// is visible) for up to POLL_WINDOW_MS after the last open or check, so the
+// card flips to Connected by itself. The link can take up to a minute to show,
+// because Cloudflare KV reads are eventually consistent.
+const POLL_MS = 5000;
+const POLL_WINDOW_MS = 5 * 60 * 1000;
+
 function TelegramSettings({ feeds }: { readonly feeds: readonly RssFeedModel[] | null }) {
   const [state, setState] = useState<TelegramState>(() => (isTelegramEnabled() ? 'loading' : 'off'));
   const [status, setStatus] = useState<TelegramLinkStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
+  const [pollUntil, setPollUntil] = useState(0);
+  const [opened, setOpened] = useState(false);
+  const urls = useMemo(() => (feeds ?? []).map((f) => f.url), [feeds]);
 
-  async function applySync(sync: Promise<TelegramLinkStatus | null>) {
-    const result = await sync;
-    // The user may have turned Telegram off while this request was in flight.
+  const checkNow = useCallback(() => {
     if (!isTelegramEnabled()) return;
-    setStatus(result);
-    setState(result ? 'ready' : 'unavailable');
-  }
+    setChecking(true);
+    void syncTelegram(urls).then((result) => {
+      setChecking(false);
+      setLastCheckedAt(Date.now());
+      // The user may have turned Telegram off while this request was in flight.
+      if (!isTelegramEnabled()) return;
+      // One failed check while waiting for the link (a blip during polling)
+      // keeps the steps on screen; the next check tries again.
+      setStatus((prev) => result ?? prev);
+      setState((prev) => (result || prev === 'ready' ? 'ready' : 'unavailable'));
+    });
+  }, [urls]);
 
-  // Re-check the link when the feed list loads or changes, and when the user
-  // comes back to the app, so the row shows "Linked" after they tap Start in
-  // Telegram.
+  // Check when the feed list loads and whenever the user comes back to the app.
   useEffect(() => {
     if (feeds === null) return;
-    const urls = feeds.map((f) => f.url);
-    const check = () => {
-      if (isTelegramEnabled()) void applySync(syncTelegram(urls));
-    };
     const onVisible = () => {
-      if (document.visibilityState === 'visible') check();
+      if (document.visibilityState === 'visible') checkNow();
     };
-    check();
+    checkNow();
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [feeds]);
+  }, [feeds, checkNow]);
+
+  const waiting = state === 'ready' && status !== null && !status.linked;
+  const polling = waiting && Date.now() < pollUntil;
+  useLinkPolling(polling, checkNow, () => setPollUntil(0), pollUntil);
 
   async function handleToggle(enabled: boolean) {
     if (!enabled) {
       setState('off');
       setStatus(null);
+      setOpened(false);
       await disableTelegram();
       return;
     }
     setState('loading');
-    await applySync(enableTelegram((feeds ?? []).map((f) => f.url)));
+    setPollUntil(Date.now() + POLL_WINDOW_MS);
+    const result = await enableTelegram(urls);
+    if (!isTelegramEnabled()) return;
+    setStatus(result);
+    setLastCheckedAt(Date.now());
+    setState(result ? 'ready' : 'unavailable');
   }
 
-  const pendingLink = state === 'ready' && status && !status.linked ? status.linkUrl : null;
+  const keepChecking = () => setPollUntil(Date.now() + POLL_WINDOW_MS);
+
   return (
     <SettingsSection title="Telegram">
       <GlassPanel>
         <Box style={{ padding: 20 }}>
-          <Box style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <TelegramIconTile />
-            <Box style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ ...rowTitleStyle, fontWeight: 600, color: tokens.primary }}>
-                Telegram Notifications
-              </Text>
-              <Text style={{ ...rowSubtitleStyle, marginTop: 2 }}>
-                {telegramSubtitle(state, status)}
-              </Text>
-            </Box>
-            <Switch
-              checked={state !== 'off'}
-              onChange={(e) => void handleToggle(e.currentTarget.checked)}
-              color="dark"
-              size="md"
-              aria-label="Telegram notifications"
-            />
-          </Box>
+          <TelegramHeader state={state} status={status} onToggle={handleToggle} />
           {state !== 'off' && <StatusPill state={state} linked={status?.linked ?? false} />}
-          {pendingLink && <TelegramLinkSteps linkUrl={pendingLink} />}
+          {waiting && status && (
+            <TelegramLinkSteps
+              linkUrl={status.linkUrl}
+              opened={opened}
+              checking={checking}
+              lastCheckedAt={lastCheckedAt}
+              polling={polling}
+              onOpen={() => {
+                setOpened(true);
+                keepChecking();
+              }}
+              onCheckNow={() => {
+                keepChecking();
+                checkNow();
+              }}
+            />
+          )}
+          {state === 'ready' && status?.linked && <TelegramConnectedNote />}
         </Box>
       </GlassPanel>
     </SettingsSection>
+  );
+}
+
+// Calls `check` every POLL_MS while `active` and the page is visible, and
+// calls `onExpire` when the polling window (`until`) runs out.
+function useLinkPolling(active: boolean, check: () => void, onExpire: () => void, until: number) {
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => {
+      if (Date.now() >= until) {
+        onExpire();
+        return;
+      }
+      if (document.visibilityState === 'visible') check();
+    }, POLL_MS);
+    return () => window.clearInterval(id);
+  }, [active, check, onExpire, until]);
+}
+
+// Re-renders every second while `active`, for "checked 4s ago".
+function useSecondsTick(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+interface TelegramHeaderProps {
+  readonly state: TelegramState;
+  readonly status: TelegramLinkStatus | null;
+  readonly onToggle: (enabled: boolean) => Promise<void>;
+}
+
+function TelegramHeader({ state, status, onToggle }: TelegramHeaderProps) {
+  return (
+    <Box style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      <TelegramIconTile />
+      <Box style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ ...rowTitleStyle, fontWeight: 600, color: tokens.primary }}>Telegram Notifications</Text>
+        <Text style={{ ...rowSubtitleStyle, marginTop: 2 }}>{telegramSubtitle(state, status)}</Text>
+      </Box>
+      <Switch
+        checked={state !== 'off'}
+        onChange={(e) => void onToggle(e.currentTarget.checked)}
+        color="dark"
+        size="md"
+        aria-label="Telegram notifications"
+      />
+    </Box>
+  );
+}
+
+function TelegramConnectedNote() {
+  return (
+    <Text style={{ ...textStyles.footnote, color: tokens.onSurfaceVariant, marginTop: 12 }}>
+      You are all set. Messages arrive as your feeds publish new articles, checked every 15 minutes, so the first one
+      can take a while. Send /stop to the bot to turn them off.
+    </Text>
   );
 }
 
@@ -599,32 +686,28 @@ function StatusPill({ state, linked }: { readonly state: Exclude<TelegramState, 
   );
 }
 
-const LINK_STEPS: readonly string[] = ['Open the bot in Telegram', 'Tap Start', 'Come back here'];
+interface TelegramLinkStepsProps {
+  readonly linkUrl: string;
+  readonly opened: boolean;
+  readonly checking: boolean;
+  readonly lastCheckedAt: number | null;
+  readonly polling: boolean;
+  readonly onOpen: () => void;
+  readonly onCheckNow: () => void;
+}
 
-function TelegramLinkSteps({ linkUrl }: { readonly linkUrl: string }) {
+function TelegramLinkSteps({ linkUrl, opened, checking, lastCheckedAt, polling, onOpen, onCheckNow }: TelegramLinkStepsProps) {
+  const handle = botHandle(linkUrl);
+  const steps = [
+    { label: `Open ${handle} in Telegram`, done: opened },
+    { label: 'Tap Start in the chat. The bot replies "Linked."', done: false },
+    { label: 'Come back here. This card turns Connected by itself', done: false },
+  ];
   return (
     <Box style={{ marginTop: 20 }}>
       <Box component="ol" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10 }}>
-        {LINK_STEPS.map((step, i) => (
-          <Box component="li" key={step} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Box
-              aria-hidden
-              style={{
-                width: 24,
-                height: 24,
-                flexShrink: 0,
-                borderRadius: radii.pill,
-                display: 'grid',
-                placeItems: 'center',
-                ...textStyles.caption,
-                color: tokens.primary,
-                border: `1px solid ${tokens.outlineVariant}`,
-              }}
-            >
-              {i + 1}
-            </Box>
-            <Text style={{ ...textStyles.subhead, fontWeight: 400, color: tokens.onSurface }}>{step}</Text>
-          </Box>
+        {steps.map((step, i) => (
+          <LinkStep key={step.label} index={i} label={step.label} done={step.done} />
         ))}
       </Box>
       <Button
@@ -632,6 +715,7 @@ function TelegramLinkSteps({ linkUrl }: { readonly linkUrl: string }) {
         href={linkUrl}
         target="_blank"
         rel="noopener noreferrer"
+        onClick={onOpen}
         fullWidth
         size="md"
         mt="lg"
@@ -639,7 +723,73 @@ function TelegramLinkSteps({ linkUrl }: { readonly linkUrl: string }) {
         rightSection={<IconExternalLink size={16} />}
         style={{ backgroundColor: tokens.primary, color: tokens.onPrimary }}
       >
-        Open {botHandle(linkUrl)}
+        {opened ? `Open ${handle} again` : `Open ${handle}`}
+      </Button>
+      {opened && (
+        <LinkCheckStatus checking={checking} lastCheckedAt={lastCheckedAt} polling={polling} onCheckNow={onCheckNow} />
+      )}
+    </Box>
+  );
+}
+
+function LinkStep({ index, label, done }: { readonly index: number; readonly label: string; readonly done: boolean }) {
+  return (
+    <Box component="li" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <Box
+        aria-hidden
+        style={{
+          width: 24,
+          height: 24,
+          flexShrink: 0,
+          borderRadius: radii.pill,
+          display: 'grid',
+          placeItems: 'center',
+          ...textStyles.caption,
+          color: done ? tokens.onPrimary : tokens.primary,
+          backgroundColor: done ? tokens.primary : 'transparent',
+          border: `1px solid ${done ? tokens.primary : tokens.outlineVariant}`,
+        }}
+      >
+        {done ? <IconCheck size={14} stroke={2.5} /> : index + 1}
+      </Box>
+      <Text style={{ ...textStyles.subhead, fontWeight: 400, color: tokens.onSurface }}>{label}</Text>
+    </Box>
+  );
+}
+
+interface LinkCheckStatusProps {
+  readonly checking: boolean;
+  readonly lastCheckedAt: number | null;
+  readonly polling: boolean;
+  readonly onCheckNow: () => void;
+}
+
+// What the app is doing while it waits for the link, so nobody has to guess
+// whether to close the app or keep it open.
+function LinkCheckStatus({ checking, lastCheckedAt, polling, onCheckNow }: LinkCheckStatusProps) {
+  const now = useSecondsTick(polling);
+  const ago = lastCheckedAt === null ? null : Math.max(0, Math.round((now - lastCheckedAt) / 1000));
+  const lastCheck = checking ? ' Checking now…' : ago === null ? '' : ` Last checked ${ago}s ago.`;
+  return (
+    <Box
+      role="status"
+      aria-live="polite"
+      style={{ marginTop: 16, padding: 14, borderRadius: radii.control, backgroundColor: tokens.surfaceContainerHigh }}
+    >
+      <Box style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        {polling ? <Loader size={14} color={tokens.primary} /> : <IconClock size={16} color={tokens.onSurfaceVariant} />}
+        <Text style={{ ...textStyles.subhead, color: tokens.primary }}>
+          {polling ? 'Waiting for you to tap Start in Telegram' : 'Stopped checking automatically'}
+        </Text>
+      </Box>
+      <Text style={{ ...textStyles.footnote, color: tokens.onSurfaceVariant, marginTop: 6 }}>
+        {polling
+          ? 'Keep this app open; there is no need to close it. After you tap Start, this updates by itself, usually within a minute.'
+          : 'Tap the button below once you have tapped Start in Telegram.'}
+        {lastCheck}
+      </Text>
+      <Button variant="subtle" size="sm" mt="xs" onClick={onCheckNow} loading={checking} style={{ color: tokens.primary, paddingInline: 0 }}>
+        I tapped Start, check now
       </Button>
     </Box>
   );
@@ -659,9 +809,7 @@ function telegramSubtitle(state: TelegramState, status: TelegramLinkStatus | nul
   if (state === 'off') return 'Get each new article as a message, no app install needed';
   if (state === 'loading') return 'Checking your Telegram link';
   if (state === 'unavailable') return 'Telegram is unavailable right now. Try again later';
-  return status?.linked
-    ? 'New articles arrive in your Telegram chat'
-    : 'Finish linking in Telegram to start getting articles';
+  return status?.linked ? 'Connected. New articles arrive in your Telegram chat' : 'Not linked yet: follow the 3 steps below';
 }
 
 // --- Shared components ---
@@ -854,6 +1002,10 @@ function LearningSettings({ feeds }: { readonly feeds: readonly RssFeedModel[] }
             onChange={(urls) => {
               setTopFeedUrls(urls);
               setTopFeeds(urls);
+              // Telegram sends top sources first, so tell the worker.
+              // Skipped until the feed list has loaded: an empty list would
+              // stop every Telegram message.
+              if (isTelegramEnabled() && feeds.length > 0) void syncTelegram(feeds.map((f) => f.url));
             }}
             searchable
             clearable

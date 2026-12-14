@@ -5,6 +5,7 @@ import { FeaturedArticleCard } from '../components/FeaturedArticleCard';
 import { ArticleCard, CompactArticleRow } from '../components/ArticleCard';
 import { ErrorState, EmptyState, LoadingSkeleton } from '../components/StateViews';
 import { ScreenHeader } from '../components/ScreenHeader';
+import type { WebOnlyPage } from '../feed/webOnlyFeeds';
 import { IconExternalLink, IconWorldWww } from '@tabler/icons-react';
 
 // The article column fills the space the sidebar leaves. The cap only engages
@@ -18,8 +19,8 @@ interface DashboardProps {
   readonly errorMessage: string | null;
   readonly suppressHeroImage: boolean;
   readonly feedTitle: string;
-  /** Set for web-only feeds (Reddit): link out instead of listing articles. */
-  readonly webPageUrl?: string | null;
+  /** Set for web-only sources (Reddit, LCS Issue search): link out instead of listing articles. */
+  readonly webPage?: WebOnlyPage | null;
   readonly onSelectArticle: (article: FeedItem) => void;
   readonly onRetry: () => void;
 }
@@ -30,7 +31,7 @@ export function Dashboard({
   errorMessage,
   suppressHeroImage,
   feedTitle,
-  webPageUrl,
+  webPage,
   onSelectArticle,
   onRetry,
 }: DashboardProps) {
@@ -39,8 +40,8 @@ export function Dashboard({
     [onSelectArticle],
   );
 
-  if (webPageUrl) {
-    return <WebOnlyFeed title={feedTitle} url={webPageUrl} />;
+  if (webPage) {
+    return <WebOnlyFeed title={feedTitle} page={webPage} />;
   }
 
   // 4-branch rendering
@@ -114,21 +115,20 @@ export function Dashboard({
   );
 }
 
-// Reddit refuses feed readers and in-app frames, so its feeds open on the
-// web (or in the Reddit app on phones) instead.
-function WebOnlyFeed({ title, url }: { readonly title: string; readonly url: string }) {
-  const label = new URL(url).pathname.replace(/\/$/, '').slice(1);
+// Sources that cannot be read as a feed (Reddit, LCS Issue search, the
+// Dynamics 365 Community) open on the web, or in the site's app on phones.
+function WebOnlyFeed({ title, page }: { readonly title: string; readonly page: WebOnlyPage }) {
   return (
     <Box style={{ maxWidth: CONTENT_MAX_WIDTH, margin: '0 auto', paddingBottom: 80 }}>
-      <ScreenHeader title={title} subtitle="Reddit" />
+      <ScreenHeader title={title} subtitle={page.site} />
       <EmptyState
         icon={IconWorldWww}
-        title="Opens on Reddit"
-        message="Reddit does not allow its posts to be read inside other apps. Open this subreddit in your browser or the Reddit app."
+        title={`Opens on ${page.site}`}
+        message={page.reason}
         primary={{
-          label: `Open ${label}`,
+          label: `Open ${page.label}`,
           icon: <IconExternalLink size={16} />,
-          onClick: () => window.open(url, '_blank', 'noopener,noreferrer'),
+          onClick: () => window.open(page.url, '_blank', 'noopener,noreferrer'),
         }}
       />
     </Box>

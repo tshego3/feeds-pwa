@@ -443,7 +443,7 @@ export function App() {
             errorMessage={errorMessage}
             suppressHeroImage={(selectedFeed?.suppressHeroImage ?? false) || !showImages}
             feedTitle={selectedFeed?.title ?? 'All Articles'}
-            webPageUrl={selectedFeed ? webPageForFeed(selectedFeed.url) : null}
+            webPage={selectedFeed ? webPageForFeed(selectedFeed.url) : null}
             onSelectArticle={handleSelectArticle}
             onRetry={() => selectedFeed && selectFeed(selectedFeed)}
           />

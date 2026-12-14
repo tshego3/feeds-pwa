@@ -135,6 +135,8 @@ export function muteInterest(id: InterestId, until: number): void {
 const TOP_FEEDS_KEY = 'feeds-top-feed-urls';
 
 export const DEFAULT_TOP_FEED_URLS: readonly string[] = [
+  'https://feeds.feedburner.com/TheHackersNews',
+  'https://www.kickoff.com/rss',
   'https://topauto.co.za/news/feed/',
   'https://www.carmag.co.za/news/feed/',
   'https://mybroadband.co.za/news/feed',
@@ -151,6 +153,22 @@ export function getTopFeedUrls(): string[] {
 
 export function setTopFeedUrls(urls: readonly string[]): void {
   localStorage.setItem(TOP_FEEDS_KEY, JSON.stringify([...new Set(urls)]));
+}
+
+// Feeds promoted to top sources after installs may already have saved their
+// own list. Each entry is added once to a saved list, at the front; removing
+// it in Settings afterwards sticks.
+const TOP_FEED_ADDITIONS: readonly string[] = ['https://feeds.feedburner.com/TheHackersNews', 'https://www.kickoff.com/rss'];
+const TOP_FEEDS_REVISION_KEY = 'feeds-top-feeds-revision';
+
+export function applyTopFeedAdditions(): void {
+  const done = Number(localStorage.getItem(TOP_FEEDS_REVISION_KEY)) || 0;
+  if (done >= TOP_FEED_ADDITIONS.length) return;
+  // An unsaved list already uses DEFAULT_TOP_FEED_URLS, which has them.
+  if (Array.isArray(readJson(TOP_FEEDS_KEY))) {
+    setTopFeedUrls([...TOP_FEED_ADDITIONS.slice(done), ...getTopFeedUrls()]);
+  }
+  localStorage.setItem(TOP_FEEDS_REVISION_KEY, String(TOP_FEED_ADDITIONS.length));
 }
 
 // Highest default-feed id this install has seen (see src/feed/defaultFeeds.ts).
